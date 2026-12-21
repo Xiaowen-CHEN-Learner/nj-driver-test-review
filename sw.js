@@ -1,15 +1,15 @@
 /* Keeps the app usable without a connection (on the train, say).
  * Network first: when online you always get the newest files, and each
  * successful response refreshes the saved copy used when offline. */
-const CACHE = "njdt-1";
-const FILES = [
-  "./",
-  "index.html",
+
+// Raise V together with the ?v= numbers in index.html whenever the stylesheet
+// or a script changes. A new number makes browsers fetch the new files as a
+// set, and replaces the saved copy below.
+const V = "2";
+const CACHE = "njdt-" + V;
+
+const VERSIONED = [
   "css/app.css",
-  "fonts/overpass-latin-wght-normal.woff2",
-  "icons/icon.svg",
-  "icons/icon-192.png",
-  "manifest.webmanifest",
   "js/core.js",
   "js/data/00-topics.js",
   "js/data/01-lic.js",
@@ -31,11 +31,21 @@ const FILES = [
   "js/app.js"
 ];
 
+const FILES = [
+  "./",
+  "index.html",
+  "fonts/overpass-latin-wght-normal.woff2",
+  "icons/icon.svg",
+  "icons/icon-192.png",
+  "manifest.webmanifest"
+].concat(VERSIONED.map((f) => f + "?v=" + V));
+
 self.addEventListener("install", (event) => {
   event.waitUntil(
     caches
       .open(CACHE)
-      .then((cache) => cache.addAll(FILES))
+      // "reload": take each file from the server, not from the browser's own short-term store
+      .then((cache) => cache.addAll(FILES.map((f) => new Request(f, { cache: "reload" }))))
       .then(() => self.skipWaiting())
   );
 });
@@ -61,6 +71,13 @@ self.addEventListener("fetch", (event) => {
         }
         return res;
       })
-      .catch(() => caches.match(req, { ignoreSearch: true }).then((hit) => hit || caches.match("index.html")))
+      .catch(() =>
+        // offline: the saved copy of exactly this address, else of the same file
+        caches
+          .match(req)
+          .then((hit) => hit || caches.match(req, { ignoreSearch: true }))
+          .then((hit) => hit || (req.mode === "navigate" ? caches.match("index.html") : undefined))
+          .then((hit) => hit || Response.error())
+      )
   );
 });

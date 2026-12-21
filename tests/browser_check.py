@@ -39,6 +39,15 @@ with sync_playwright() as p:
     missing = page.evaluate("NJ.facts.filter(f => f.sign && !NJ.sign(f.sign)).map(f => f.id)")
     assert not missing, f"facts with no drawing: {missing}"
 
+    # a topic button takes you to its topic, just under the row, and is marked
+    page.locator('.chip[data-topic="belt"]').tap()
+    top = page.evaluate("document.getElementById('t-belt').getBoundingClientRect().top")
+    pad = page.evaluate("parseFloat(getComputedStyle(document.documentElement).scrollPaddingTop)")
+    assert abs(top - pad) <= 2, (top, pad)
+    assert page.evaluate("document.querySelector('.chip[aria-current]').dataset.topic") == "belt"
+    shot(page, "01b-topic-button")
+    page.evaluate("window.scrollTo(0, 0)")
+
     page.locator("#t-park").scroll_into_view_if_needed()
     page.evaluate("document.getElementById('t-park').scrollIntoView()")
     shot(page, "02-facts-park")
@@ -93,6 +102,9 @@ with sync_playwright() as p:
             missed = {x["fid"] for x in st["history"][-1]["items"] if not x["ok"]}
             redo = {x["fid"] for x in st["plan"]["items"] if x["role"] == "redo"}
             assert missed <= redo, (missed, redo)
+            # from the results, the Practice link leads back to the Practice page
+            page.click("#tab-practice")
+            page.wait_for_selector(".overall")
 
     page.click("[data-act=to-facts]")
     page.wait_for_selector(".topic")

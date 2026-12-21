@@ -228,6 +228,20 @@ main:focus {
   font-weight: 800;
 }
 
+/* a key on the keyboard */
+kbd {
+  display: inline-block;
+  min-width: 1.75em;
+  padding: 0.14em 0.4em 0.04em;
+  background: #fff;
+  color: #000;
+  border: 1.5px solid #000;
+  border-radius: 4px;
+  font: 700 0.8em/1.3 var(--num);
+  text-align: center;
+  vertical-align: 0.08em;
+}
+
 .panel {
   margin-top: 10px;
   background: var(--face);
@@ -371,6 +385,21 @@ main:focus {
   margin-top: 14px;
 }
 
+.search-wrap {
+  position: relative;
+}
+
+.search-key {
+  display: none;
+  position: absolute;
+  right: 12px;
+  top: 50%;
+  transform: translateY(-50%);
+  pointer-events: none;
+  color: var(--ink-2);
+  border-color: var(--edge);
+}
+
 .search {
   width: 100%;
   min-height: 48px;
@@ -432,6 +461,12 @@ main:focus {
   font-weight: 600;
 }
 
+.switch,
+.switch input,
+.scope select {
+  cursor: pointer;
+}
+
 .switch input {
   width: 22px;
   height: 22px;
@@ -445,18 +480,27 @@ main:focus {
   color: var(--ink-2);
 }
 
-.chips {
+/* the topic row: swiped sideways by touch, moved by its arrows with a mouse */
+.chipbar {
   position: sticky;
   top: 0;
   z-index: 4;
+  margin: 12px -12px 0;
+  background: var(--concrete);
+}
+
+.chips {
+  position: relative;
   display: flex;
   gap: 8px;
-  margin: 12px -12px 0;
   padding: 8px 12px;
-  background: var(--concrete);
   overflow-x: auto;
   scrollbar-width: none;
   -webkit-overflow-scrolling: touch;
+}
+
+.chip-nav {
+  display: none;
 }
 
 .chips::-webkit-scrollbar {
@@ -478,6 +522,12 @@ main:focus {
   white-space: nowrap;
 }
 
+/* the topic being read */
+.chip[aria-current] {
+  background: #000;
+  color: #fff;
+}
+
 .topic {
   margin-top: 16px;
 }
@@ -494,6 +544,21 @@ main:focus {
   box-shadow: inset 0 0 0 3px var(--green), inset 0 0 0 5px #fff;
 }
 
+.guide.is-target {
+  outline: 4px solid var(--yellow);
+  animation: landed 1.5s ease-out both;
+}
+
+@keyframes landed {
+  0%,
+  40% {
+    outline-color: var(--yellow);
+  }
+  100% {
+    outline-color: rgba(255, 205, 0, 0);
+  }
+}
+
 .guide-top {
   display: flex;
   align-items: center;
@@ -504,6 +569,12 @@ main:focus {
   font-size: 21px;
   line-height: 1.25;
   font-weight: 800;
+}
+
+/* after a jump the heading takes focus, so Tab carries on from there;
+ * the ring around the whole sign already shows where that is */
+.guide h2:focus {
+  outline: none;
 }
 
 .guide-row {
@@ -592,6 +663,10 @@ h3 + .facts .fact:first-child,
 
 .fact-st.st-weak { color: var(--red); }
 .fact-st.st-done { color: var(--green); }
+
+.fact-caret {
+  display: none;
+}
 
 .fact-more {
   padding: 0 16px 13px 17px;
@@ -1314,6 +1389,26 @@ body.is-quiz .tabbar {
   padding: 0 16px;
 }
 
+/* ---------- groups that only become boxes on a wide screen ---------- */
+
+/* On a phone these wrappers do nothing: their contents flow in one column,
+ * in the order they are written. The wide layout below turns them into
+ * columns. */
+.side,
+.pcols,
+.pcol,
+.quiz-cols,
+.quiz-q,
+.quiz-side {
+  display: contents;
+}
+
+.toc,
+.keys,
+.btn kbd {
+  display: none;
+}
+
 /* ---------- wider screens ---------- */
 
 @media (min-width: 620px) {
@@ -1342,8 +1437,602 @@ body.is-quiz .tabbar {
   }
 }
 
+/* ---------- mouse and keyboard ---------- */
+
+/* Things only a mouse-and-keyboard user needs: arrows on the topic row,
+ * a mark on rows that open, and the keys that work. "any-pointer" so that a
+ * laptop with a touch screen, which may report touch first, still gets them. */
+@media (any-pointer: fine) {
+  .chip-nav {
+    position: absolute;
+    top: 0;
+    bottom: 0;
+    z-index: 1;
+    display: flex;
+    align-items: center;
+    padding: 0 12px;
+    background: none;
+    border: 0;
+  }
+
+  #chips-prev {
+    left: 0;
+    padding-right: 28px;
+    background: linear-gradient(to right, var(--concrete) 62%, rgba(228, 229, 224, 0));
+  }
+
+  #chips-next {
+    right: 0;
+    padding-left: 28px;
+    background: linear-gradient(to left, var(--concrete) 62%, rgba(228, 229, 224, 0));
+  }
+
+  .chip-nav span {
+    display: grid;
+    place-items: center;
+    width: 40px;
+    height: 40px;
+    padding-bottom: 4px;
+    background: #fff;
+    border: 1.5px solid #000;
+    border-radius: 7px;
+    font: 800 26px/1 var(--num);
+  }
+
+  .fact-caret {
+    display: block;
+    flex: none;
+    width: 9px;
+    height: 9px;
+    margin: 0.5em 3px 0 4px;
+    border-right: 2px solid #8a8c88;
+    border-bottom: 2px solid #8a8c88;
+    transform: rotate(45deg);
+  }
+
+  .fact.is-open .fact-caret {
+    margin-top: 0.78em;
+    transform: rotate(225deg);
+  }
+
+  .search-key {
+    display: inline-block;
+  }
+
+  .search:focus + .search-key,
+  .search:not(:placeholder-shown) + .search-key {
+    display: none;
+  }
+
+  .keys {
+    display: block;
+    margin-top: 14px;
+    font-size: 14.5px;
+    line-height: 1.9;
+    color: var(--ink-2);
+  }
+
+  .keys-wait {
+    display: none;
+  }
+
+  .btn kbd {
+    display: inline-block;
+    margin-left: 12px;
+    background: none;
+    color: inherit;
+    border-color: currentColor;
+  }
+}
+
+@media (hover: hover) {
+  .btn:hover,
+  .chip:hover,
+  .icon-btn:hover,
+  .chip-nav:hover span {
+    box-shadow: inset 0 0 0 1.5px #000;
+  }
+
+  .btn-primary:hover {
+    background: #005c3c;
+    border-color: #005c3c;
+    box-shadow: inset 0 0 0 1.5px #005c3c, inset 0 0 0 3px #fff;
+  }
+
+  .btn-danger:hover {
+    background: var(--red);
+    color: #fff;
+    box-shadow: none;
+  }
+
+  .btn-onguide:hover {
+    background: rgba(255, 255, 255, 0.18);
+    box-shadow: none;
+  }
+
+  .chip[aria-current]:hover {
+    box-shadow: none;
+  }
+
+  .seg:not(.is-on):hover {
+    background: #e7e8e3;
+  }
+
+  .hdr-tab:hover {
+    background: #005c3c;
+    box-shadow: inset 0 0 0 3px #005c3c, inset 0 0 0 5px #fff;
+  }
+
+  .tab:hover {
+    opacity: 1;
+  }
+
+  button.fact-main:hover {
+    background: #f3f4ef;
+  }
+
+  .fact-main:hover .fact-caret {
+    border-color: #000;
+  }
+
+  .opt:not(:disabled):hover {
+    box-shadow: inset 0 0 0 2px #000;
+  }
+
+  .opt:not(:disabled):hover .opt-key {
+    background: #000;
+    border-color: #000;
+    color: #fff;
+  }
+
+  .linkish:hover {
+    text-decoration-thickness: 2px;
+  }
+
+  .toc-item:hover {
+    background: rgba(255, 255, 255, 0.18);
+  }
+
+  .toc-item[aria-current]:hover {
+    background: var(--yellow);
+  }
+}
+
+/* ---------- a wide screen: side column and content ---------- */
+
+@media (min-width: 900px) {
+  html {
+    scroll-padding-top: 14px;
+  }
+
+  body {
+    padding-bottom: 0;
+  }
+
+  .page {
+    display: grid;
+    grid-template-columns: 264px minmax(0, 760px);
+    column-gap: 28px;
+    justify-content: center;
+    align-items: start;
+    padding: 0 20px;
+  }
+
+  /* the side column stays put while the content scrolls */
+  .side {
+    display: flex;
+    flex-direction: column;
+    gap: 12px;
+    position: sticky;
+    top: 0;
+    max-height: 100vh;
+    max-height: 100dvh;
+    padding: 16px 0;
+    overflow-y: auto;
+    overscroll-behavior: contain;
+    scrollbar-width: thin;
+  }
+
+  .hdr {
+    flex: none;
+    max-width: none;
+    margin: 0;
+    padding: 0;
+  }
+
+  .hdr-sign {
+    padding: 14px 16px 13px;
+  }
+
+  .hdr h1 {
+    font-size: 23px;
+  }
+
+  .hdr p {
+    font-size: 13px;
+    text-wrap: balance;
+  }
+
+  /* the two pages: a short stretch of road under the sign */
+  .tabbar {
+    position: static;
+    flex: none;
+    padding-bottom: 0;
+    border-radius: 8px;
+    overflow: hidden;
+  }
+
+  .tab {
+    min-height: 46px;
+    font-size: 16px;
+  }
+
+  /* every topic on one green sign, set like a distance sign:
+   * place on the left, figure on the right */
+  .toc {
+    display: block;
+    flex: none;
+    padding: 12px 9px 10px;
+    background: var(--green);
+    color: #fff;
+    border-radius: 10px;
+    box-shadow: inset 0 0 0 3px var(--green), inset 0 0 0 5px #fff;
+  }
+
+  .toc-title {
+    padding: 3px 9px 7px;
+    font-size: 14px;
+    line-height: 1.3;
+    font-weight: 600;
+  }
+
+  .toc-item {
+    display: flex;
+    align-items: center;
+    gap: 9px;
+    width: 100%;
+    min-height: 32px;
+    padding: 3px 9px;
+    background: none;
+    border: 0;
+    border-radius: 5px;
+    color: inherit;
+    font-size: 15px;
+    font-weight: 700;
+    line-height: 1.3;
+    text-align: left;
+  }
+
+  .toc .route {
+    width: 24px;
+    height: 24px;
+    font-size: 12px;
+  }
+
+  .toc-name {
+    flex: 1;
+    min-width: 0;
+  }
+
+  .toc-num {
+    flex: none;
+    font: 700 13px/1 var(--num);
+    opacity: 0.85;
+  }
+
+  /* the topic being read: black on yellow, like an EXIT ONLY panel */
+  .toc-item[aria-current] {
+    background: var(--yellow);
+    color: #000;
+  }
+
+  .toc-item[aria-current] .toc-num {
+    opacity: 1;
+  }
+
+  .toc :focus-visible {
+    outline-color: #fff;
+    outline-offset: 1px;
+  }
+
+  main {
+    max-width: none;
+    margin: 0;
+    padding: 50px 0 40px;
+  }
+
+  .chipbar {
+    display: none;
+  }
+
+  .toast {
+    bottom: 24px;
+  }
+
+  /* Practice: what to do next on the left, the record on the right */
+  .pcols {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+    column-gap: 12px;
+    align-items: start;
+  }
+
+  .pcol {
+    display: block;
+  }
+
+  .pcol > .panel:first-child {
+    margin-top: 0;
+  }
+
+  /* Results: the score beside the next set */
+  .result {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+    grid-template-areas:
+      "title title"
+      "score next"
+      "missed missed"
+      "list list";
+    column-gap: 12px;
+    align-items: start;
+  }
+
+  .page-title {
+    grid-area: title;
+  }
+
+  .result-score {
+    grid-area: score;
+    align-self: center;
+    padding: 10px 0 14px;
+  }
+
+  .result-score .score-sign {
+    margin-top: 0;
+  }
+
+  .result-next {
+    grid-area: next;
+    margin-top: 14px;
+  }
+
+  .result-missed {
+    grid-area: missed;
+  }
+
+  .result-list {
+    grid-area: list;
+  }
+
+  /* A question: nothing but the question. Choices on the left, the
+   * explanation beside them, so nothing has to be scrolled into view. */
+  body.is-quiz .side {
+    display: none;
+  }
+
+  body.is-quiz .page {
+    display: block;
+    max-width: 1080px;
+    margin: 0 auto;
+  }
+
+  body.is-quiz main {
+    padding: 18px 0 32px;
+  }
+
+  .quiz-cols {
+    display: grid;
+    grid-template-columns: minmax(0, 1.2fr) minmax(0, 0.8fr);
+    column-gap: 28px;
+    align-items: start;
+  }
+
+  .quiz-q {
+    display: block;
+  }
+
+  /* a sign question: the sign beside its question rather than above it,
+   * so the four choices still fit on a low screen */
+  .qcard.has-sign {
+    display: grid;
+    grid-template-columns: auto minmax(0, 1fr);
+    grid-template-rows: auto auto;
+    column-gap: 22px;
+    align-content: center;
+    align-items: center;
+  }
+
+  .has-sign .qsign {
+    grid-column: 1;
+    grid-row: 1 / span 2;
+  }
+
+  .has-sign .qsign .sign {
+    margin: 0;
+  }
+
+  .has-sign .kind {
+    grid-column: 2;
+    grid-row: 1;
+    align-self: end;
+  }
+
+  .has-sign .stem {
+    grid-column: 2;
+    grid-row: 2;
+    align-self: start;
+  }
+
+  /* no line above the question: centre it against the sign */
+  .has-sign .stem:nth-child(2) {
+    align-self: center;
+    grid-row: 1 / span 2;
+  }
+
+  .quiz-side {
+    display: block;
+    position: sticky;
+    top: 16px;
+    margin-top: 48px;
+  }
+
+  .quiz-side .fb {
+    margin-top: 0;
+  }
+
+  .quiz-foot {
+    position: static;
+    margin: 12px 0 0;
+    padding: 0;
+    background: none;
+    border-top: 0;
+  }
+
+  .keys {
+    display: block;
+    margin-top: 0;
+    padding: 18px 18px 16px;
+    border: 2px dashed var(--edge);
+    border-radius: 10px;
+    font-size: 15.5px;
+    line-height: 1.7;
+    color: var(--ink-2);
+  }
+
+  .keys-wait {
+    display: block;
+  }
+
+  .keys-kbd {
+    display: none;
+    margin-top: 10px;
+    font-size: 14.5px;
+    line-height: 2;
+  }
+}
+
+@media (min-width: 900px) and (any-pointer: fine) {
+  .keys-kbd {
+    display: block;
+  }
+}
+
+/* a low laptop screen: keep a sign question on one screen */
+@media (min-width: 900px) and (max-height: 780px) {
+  .qsign .sign {
+    width: 104px;
+    height: 104px;
+  }
+}
+
+/* A low laptop screen: tighten the side column so all thirteen topics stay
+ * in sight without scrolling it. In two steps: closer rows first, then the
+ * sign loses its second line. */
+@media (min-width: 900px) and (max-height: 779px) {
+  .side {
+    gap: 8px;
+    padding: 12px 0;
+  }
+
+  .hdr-sign {
+    margin-top: 32px;
+    padding: 12px 14px 11px;
+  }
+
+  .tab {
+    min-height: 42px;
+  }
+
+  .toc {
+    padding: 9px 9px 8px;
+  }
+
+  .toc-title {
+    padding-bottom: 4px;
+    font-size: 13.5px;
+  }
+
+  .toc-item {
+    min-height: 28px;
+    padding-top: 2px;
+    padding-bottom: 2px;
+    font-size: 14.5px;
+    line-height: 1.22;
+  }
+
+  .toc .route {
+    width: 22px;
+    height: 22px;
+    font-size: 11.5px;
+  }
+
+  main {
+    padding-top: 44px;
+  }
+}
+
+@media (min-width: 900px) and (max-height: 659px) {
+  .side {
+    padding: 10px 0;
+  }
+
+  .hdr-sign {
+    padding: 10px 14px 9px;
+  }
+
+  .hdr h1 {
+    font-size: 20px;
+  }
+
+  .hdr p {
+    display: none;
+  }
+
+  .tab {
+    min-height: 40px;
+  }
+
+  main {
+    padding-top: 42px;
+  }
+}
+
+/* Room for search, filters and the answer switch on one line: they stay at
+ * the top of the screen while the list scrolls. */
+@media (min-width: 1080px) {
+  html {
+    scroll-padding-top: 80px;
+  }
+
+  .tools {
+    position: sticky;
+    top: 0;
+    z-index: 4;
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    margin-top: 4px;
+    padding: 10px 0;
+    background: var(--concrete);
+  }
+
+  .search-wrap {
+    flex: 1;
+    min-width: 0;
+  }
+
+  .tools-row {
+    display: contents;
+  }
+}
+
 @media (prefers-reduced-motion: reduce) {
   .toast {
     transition: none;
+  }
+
+  .guide.is-target {
+    animation: none;
   }
 }

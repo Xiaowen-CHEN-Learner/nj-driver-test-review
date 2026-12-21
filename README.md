@@ -40,6 +40,25 @@ Questions are generated from the fact bank (342 points, about 2,300 distinct for
 sent anywhere and no AI service is called. Progress stays in your browser on your device. You can
 add it to your home screen; after one visit it also works offline.
 
+## 在电脑上用 / On a laptop
+
+窗口够宽时，左边会多出一栏：标题牌、两个页面的入口，以及全部 13 章的列表（带每章已掌握的条数），
+正在看的那一章用黄底标出；搜索和筛选留在页面顶部。答题时题目和选项在左、讲解在右，不用滚动。
+窗口较窄时（比如放在聊天旁边），章节按钮排成一行，两端有箭头可以点。
+
+On a wide window a side column appears: the title sign, the two pages, and a list of all 13
+topics with how many points of each are mastered; the topic you are reading is marked in yellow,
+and search and filters stay at the top. In a question, the choices are on the left and the
+explanation on the right, with no scrolling. In a narrow window (beside a chat, say) the topic
+buttons sit in one row with arrows at its ends.
+
+| 键 Key | 作用 What it does |
+| --- | --- |
+| `/` | 必背页：跳到搜索框 · Must know: go to the search box |
+| `1`–`4` 或 or `A`–`D` | 选答案 · pick an answer |
+| `Enter` 或 or `→` | 下一题 · next question |
+| `Esc` | 先退出这一组，稍后继续 · leave the set for later |
+
 ## 范围 / Scope
 
 涵盖手册第 1–9 章和第 11 章（标志、信号、标线）。没有收录第 10 章（摩托车）和第 12 章
@@ -70,7 +89,15 @@ in `[[…]]` and highlight-only values in `{{…}}`.
 ```
 node tests/validate.mjs     # 要点库结构检查 · structure of the fact bank
 node tests/simulate.mjs     # 模拟学习者跑出题引擎 · simulated learners through the engine
+node tests/files.mjs        # 页面、离线清单与文件是否一致 · page, offline list and files agree
+python3 tests/browser_check.py   # 手机尺寸，触屏 · phone size, touch (needs Playwright + Chrome)
+python3 tests/laptop_check.py    # 电脑：鼠标和键盘 · laptop: mouse and keyboard
 ```
+
+改了样式或脚本后，把 `index.html` 里的 `?v=` 数字和 `sw.js` 里的 `V` 一起加一，浏览器才会成套
+换成新文件。  
+After changing the stylesheet or a script, raise the `?v=` number in `index.html` and `V` in
+`sw.js` together, so browsers switch to the new files as a set.
 
 字体 Overpass 采用 SIL Open Font License（见 `fonts/OFL-Overpass.txt`）。  
 The Overpass typeface is under the SIL Open Font License (see `fonts/OFL-Overpass.txt`).

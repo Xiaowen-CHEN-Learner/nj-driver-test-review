@@ -13,6 +13,9 @@
   var main = document.getElementById("main");
   var searchTimer = null;
   var toastTimer = null;
+  var flashTimer = null;
+  var spyFrame = 0;
+  var current; // the topic being read, marked in the topic list and the topic row
 
   /* ---------- storage ---------- */
 
@@ -76,6 +79,9 @@
   function htmlLang(l) {
     return l === "zh" ? "zh-Hans" : "en";
   }
+  function kbd(k) {
+    return "<kbd>" + k + "</kbd>";
+  }
 
   /* A statement's parts as HTML.
    * full  – answers and key values on yellow plates
@@ -132,6 +138,7 @@
       parts(f[lang()], "full") +
       "</span>" +
       statusMark(st) +
+      '<span class="fact-caret" aria-hidden="true"></span>' +
       "</button>" +
       '<div class="fact-more" hidden>' +
       '<p class="fact-alt" lang="' + htmlLang(other()) + '">' + parts(f[other()], "full") + "</p>" +
@@ -155,7 +162,7 @@
     var html =
       '<section class="topic" id="t-' + tp.id + '" aria-labelledby="h-' + tp.id + '">' +
       '<header class="guide">' +
-      '<div class="guide-top"><span class="route" aria-hidden="true">' + (idx + 1) + '</span><h2 id="h-' + tp.id + '">' + esc(L(tp)) + "</h2></div>" +
+      '<div class="guide-top"><span class="route" aria-hidden="true">' + (idx + 1) + '</span><h2 id="h-' + tp.id + '" tabindex="-1">' + esc(L(tp)) + "</h2></div>" +
       '<div class="guide-row"><p class="guide-meta">' + t("topic.pages", { p: tp.pages }) + "<br>" + t("topic.progress", { a: s.done, n: s.total }) + "</p>" +
       '<button type="button" class="btn btn-onguide" data-act="practice-topic" data-topic="' + tp.id + '">' + t("topic.practice") + "</button></div>" +
       meter(s, "meter-onguide") +
@@ -212,18 +219,27 @@
       "<p>" + t("facts.intro", { n: NJ.facts.length, c: core }) + "</p>" +
       "</section>" +
       '<div class="tools">' +
+      '<div class="search-wrap">' +
       '<input type="search" id="search" class="search" placeholder="' + t("facts.search") + '" aria-label="' + t("facts.search.label") + '" value="' + esc(ui.query) + '" autocomplete="off" enterkeyhint="search">' +
+      '<kbd class="search-key" aria-hidden="true">/</kbd></div>' +
       '<div class="tools-row"><div class="segs" role="group" aria-label="' + t("filter.label") + '">' + filterBtn("all") + filterBtn("core") + filterBtn("weak") + "</div>" +
       '<label class="switch"><input type="checkbox" id="mask" data-act="mask"' + (state.mask ? " checked" : "") + "><span>" + t("mask.label") + "</span></label></div>" +
-      '<p class="mask-hint" id="maskhint"' + (state.mask ? "" : " hidden") + ">" + t("mask.hint") + "</p>" +
       "</div>" +
-      '<nav class="chips" aria-label="' + t("topics.label") + '">' +
+      '<p class="mask-hint" id="maskhint"' + (state.mask ? "" : " hidden") + ">" + t("mask.hint") + "</p>" +
+      // The topic row. A finger swipes it sideways; a mouse cannot, so with a
+      // mouse two arrow buttons move it. Keyboard and screen-reader users
+      // reach every topic button directly, so the arrows are left out for them.
+      '<div class="chipbar">' +
+      '<button type="button" class="chip-nav" id="chips-prev" data-act="chips" data-dir="-1" tabindex="-1" aria-hidden="true" title="' + t("chips.prev") + '" hidden><span>‹</span></button>' +
+      '<nav class="chips" id="chips" aria-label="' + t("topics.label") + '">' +
       NJ.topics
         .map(function (tp, i) {
           return '<button type="button" class="chip" data-act="jump" data-topic="' + tp.id + '"><span class="route" aria-hidden="true">' + (i + 1) + "</span>" + esc(L(tp)) + "</button>";
         })
         .join("") +
       "</nav>" +
+      '<button type="button" class="chip-nav" id="chips-next" data-act="chips" data-dir="1" tabindex="-1" aria-hidden="true" title="' + t("chips.next") + '" hidden><span>›</span></button>' +
+      "</div>" +
       '<div id="factlist" class="' + (state.mask ? "is-masked" : "") + '">' + factList() + "</div>" +
       footer()
     );
@@ -268,6 +284,7 @@
   function viewPractice() {
     var st = E.stats(state);
     var html =
+      '<div class="pcols"><div class="pcol">' +
       '<section class="panel overall">' +
       '<p class="overall-num"><span class="overall-label">' + t("p.mastered") + '</span><span class="num">' + st.done + '</span><span class="overall-of">' + t("p.of", { n: st.total }) + "</span></p>" +
       meter(st) +
@@ -301,6 +318,8 @@
         "</section>";
     }
 
+    html += '</div><div class="pcol">';
+
     var weak = NJ.facts
       .filter(function (f) {
         return E.status(state, f.id) === "weak";
@@ -330,6 +349,7 @@
     html +=
       '<section class="panel"><h2>' + t("p.hist") + "</h2>" + history() + "</section>" +
       '<section class="panel how"><h2>' + t("p.how") + "</h2><ol><li>" + t("p.how.1") + "</li><li>" + t("p.how.2") + "</li><li>" + t("p.how.3") + "</li></ol></section>" +
+      "</div></div>" +
       footer();
     return html;
   }
@@ -354,7 +374,7 @@
     var html =
       '<div class="quiz">' +
       '<div class="quiz-top">' +
-      '<button type="button" class="icon-btn" data-act="pause" aria-label="' + t("q.pause") + '"><span aria-hidden="true">✕</span></button>' +
+      '<button type="button" class="icon-btn" data-act="pause" aria-label="' + t("q.pause") + '" title="' + t("q.pause") + ' (Esc)"><span aria-hidden="true">✕</span></button>' +
       '<span class="quiz-set">' + t("q.set", { n: c.n }) + "</span>" +
       '<span class="quiz-count" aria-hidden="true">' + (c.i + 1) + " / " + c.qs.length + "</span></div>" +
       '<div class="lane" role="img" aria-label="' + t("q.of", { i: c.i + 1, m: c.qs.length }) + '">' +
@@ -364,8 +384,9 @@
         })
         .join("") +
       "</div>" +
+      '<div class="quiz-cols"><div class="quiz-q">' +
       '<p class="role role-' + q.role + '">' + t("role." + q.role) + "</p>" +
-      '<div class="qcard">' +
+      '<div class="qcard' + (q.sign ? " has-sign" : "") + '">' +
       (q.kind === "cloze" || q.kind === "tf" ? '<p class="kind">' + t("kind." + q.kind) + "</p>" : "") +
       (q.sign ? '<div class="qsign" role="img" aria-label="' + t("q.sign") + '">' + NJ.sign(q.sign) + "</div>" : "") +
       '<h2 class="stem" id="stem" tabindex="-1">' + stem + "</h2>" +
@@ -394,9 +415,21 @@
           );
         })
         .join("") +
-      "</div>";
+      '</div></div><div class="quiz-side">';
 
-    if (done) {
+    if (!done) {
+      // Until there is an answer: where the explanation will be, and the keys.
+      var n = q.opts.length;
+      html +=
+        '<div class="keys"><p class="keys-wait">' + t("keys.wait") + "</p>" +
+        '<p class="keys-kbd">' +
+        t("keys.quiz", {
+          pick: kbd("1") + "–" + kbd(String(n)) + " " + t("keys.or") + " " + kbd("A") + "–" + kbd(LETTERS[n - 1]),
+          next: kbd("Enter"),
+          esc: kbd("Esc")
+        }) +
+        "</p></div>";
+    } else {
       html +=
         '<div class="fb ' + (done.ok ? "fb-ok" : "fb-bad") + '" id="fb">' +
         '<p class="fb-head" role="status">' + (done.ok ? t("q.right") : t("q.wrong")) + "</p>" +
@@ -408,9 +441,10 @@
         "</div></div>" +
         '<div class="quiz-foot"><button type="button" class="btn btn-primary btn-wide" id="nextbtn" data-act="next">' +
         (c.i + 1 < c.qs.length ? t("q.next") : t("q.finish")) +
+        '<kbd aria-hidden="true">Enter</kbd>' +
         "</button></div>";
     }
-    return html + "</div>";
+    return html + "</div></div></div>";
   }
 
   /* ---------- Practice: results ---------- */
@@ -442,15 +476,17 @@
     return (
       '<div class="result">' +
       '<h2 class="page-title" id="stem" tabindex="-1">' + t("r.title", { n: c.n }) + "</h2>" +
+      '<div class="result-score">' +
       '<div class="score-sign" role="img" aria-label="' + score + " / " + m + '"><span class="ss-top">' + t("r.sign.top") + '</span><span class="ss-num">' + score + '</span><span class="ss-bot">' + t("r.sign.bottom", { m: m }) + "</span></div>" +
       '<p class="verdict">' + (score === m ? t("r.allright") + " " : "") + (score >= need ? t("r.pass") : t("r.fail", { k: need - score })) + "</p>" +
+      "</div>" +
       (missed.length
-        ? '<section class="panel"><h2>' + t("r.missed", { k: missed.length }) + '</h2><p class="muted">' + t("r.missed.note") + '</p><ul class="facts facts-plain">' + missed.map(row).join("") + "</ul></section>"
+        ? '<section class="panel result-missed"><h2>' + t("r.missed", { k: missed.length }) + '</h2><p class="muted">' + t("r.missed.note") + '</p><ul class="facts facts-plain">' + missed.map(row).join("") + "</ul></section>"
         : "") +
-      '<section class="panel next"><h2>' + t("r.next.title", { n: plan.n }) + "</h2>" + mixList(plan) +
+      '<section class="panel next result-next"><h2>' + t("r.next.title", { n: plan.n }) + "</h2>" + mixList(plan) +
       '<button type="button" class="btn btn-primary btn-wide" data-act="start">' + t("r.next", { n: plan.n }) + "</button>" +
       '<button type="button" class="btn btn-wide" data-act="to-facts">' + t("r.back") + "</button></section>" +
-      '<section class="panel"><h2>' + t("r.list") + '</h2><ul class="facts facts-plain">' + c.ans.map(row).join("") + "</ul></section>" +
+      '<section class="panel result-list"><h2>' + t("r.list") + '</h2><ul class="facts facts-plain">' + c.ans.map(row).join("") + "</ul></section>" +
       "</div>"
     );
   }
@@ -475,6 +511,8 @@
       else a.removeAttribute("aria-current");
     });
 
+    drawToc();
+
     var view;
     if (ui.tab === "facts") view = viewFacts();
     else if (ui.mode === "quiz" && state.current) view = viewQuiz();
@@ -494,16 +532,135 @@
 
     save();
     if (!keepScroll) window.scrollTo(0, 0);
+
+    var row = document.getElementById("chips");
+    if (row) row.addEventListener("scroll", syncArrows, { passive: true });
+    syncArrows();
+    current = undefined;
+    spy();
+
+    if (ui.jumpTo) {
+      var id = ui.jumpTo;
+      ui.jumpTo = null;
+      if (ui.tab === "facts") jumpTo(id);
+    }
   }
 
   function refreshList() {
     var list = document.getElementById("factlist");
     if (list) list.innerHTML = factList();
-    Array.prototype.forEach.call(document.querySelectorAll(".seg"), function (b) {
+    each(document.querySelectorAll(".seg"), function (b) {
       var on = b.getAttribute("data-f") === ui.filter;
       b.classList.toggle("is-on", on);
       b.setAttribute("aria-pressed", on);
     });
+    current = undefined;
+    spy();
+  }
+
+  function each(list, fn) {
+    Array.prototype.forEach.call(list, fn);
+  }
+
+  /* ---------- finding your way around the topics ---------- */
+
+  /* The topic list in the side column of a wide screen: every topic, with how
+   * many of its points are mastered. */
+  function drawToc() {
+    var toc = document.getElementById("toc");
+    if (!toc) return;
+    toc.setAttribute("aria-label", t("toc.title"));
+    toc.innerHTML =
+      '<h2 class="toc-title">' + t("toc.title") + '</h2><ol class="toc-list">' +
+      NJ.topics
+        .map(function (tp, i) {
+          var s = E.stats(state, tp.id);
+          return (
+            '<li><button type="button" class="toc-item" data-act="jump" data-topic="' + tp.id + '" aria-label="' + esc(t("toc.item", { name: L(tp), a: s.done, n: s.total })) + '" title="' + esc(t("topic.progress", { a: s.done, n: s.total })) + '">' +
+            '<span class="route" aria-hidden="true">' + (i + 1) + '</span><span class="toc-name">' + esc(L(tp)) + "</span>" +
+            '<span class="toc-num" aria-hidden="true">' + s.done + "/" + s.total + "</span></button></li>"
+          );
+        })
+        .join("") +
+      "</ol>";
+  }
+
+  /* The arrows at the ends of the topic row: each shows only while there is
+   * more of the row in its direction. */
+  function syncArrows() {
+    var row = document.getElementById("chips");
+    if (!row) return;
+    var max = row.scrollWidth - row.clientWidth;
+    document.getElementById("chips-prev").hidden = row.scrollLeft < 2;
+    document.getElementById("chips-next").hidden = row.scrollLeft > max - 2;
+  }
+
+  /* Which topic is being read: the last one whose header has reached the top
+   * of the reading area. It is marked in the topic list and the topic row,
+   * and the row moves along so the marked button stays in sight. */
+  function spy() {
+    spyFrame = 0;
+    var id = null;
+    if (ui.tab === "facts") {
+      var line = (parseFloat(getComputedStyle(document.documentElement).scrollPaddingTop) || 0) + 28;
+      var secs = main.querySelectorAll(".topic");
+      for (var i = 0; i < secs.length; i++) {
+        if (secs[i].getBoundingClientRect().top > line) break;
+        id = secs[i].id.slice(2);
+      }
+      // at the top of the page no header has got that far yet: the first topic is the one in view
+      if (!id && secs.length && secs[0].getBoundingClientRect().top < window.innerHeight * 0.7) id = secs[0].id.slice(2);
+    }
+    if (id === current) return;
+    current = id;
+    each(document.querySelectorAll(".toc-item, .chip"), function (b) {
+      if (b.getAttribute("data-topic") === id) b.setAttribute("aria-current", "true");
+      else b.removeAttribute("aria-current");
+    });
+    if (!id) return;
+    var row = document.getElementById("chips");
+    var chip = row && row.querySelector('[data-topic="' + id + '"]');
+    if (chip && row.scrollWidth > row.clientWidth) {
+      row.scrollLeft = chip.offsetLeft - (row.clientWidth - chip.offsetWidth) / 2;
+    }
+    var side = document.getElementById("side");
+    var item = side && side.querySelector('.toc-item[data-topic="' + id + '"]');
+    if (item && side.scrollHeight > side.clientHeight + 1) {
+      var a = item.getBoundingClientRect();
+      var b = side.getBoundingClientRect();
+      if (a.top < b.top + 8) side.scrollTop -= b.top + 8 - a.top;
+      else if (a.bottom > b.bottom - 8) side.scrollTop += a.bottom - (b.bottom - 8);
+    }
+  }
+
+  function spySoon() {
+    if (!spyFrame) spyFrame = requestAnimationFrame(spy);
+  }
+
+  /* Go to a topic on Must know. Straight there, no gliding: the page is long.
+   * The topic's sign is ringed for a moment so the eye finds where it landed. */
+  function jumpTo(id) {
+    var sec = document.getElementById("t-" + id);
+    if (!sec) {
+      // the topic is filtered out: show everything, then go there
+      actions["clear-filter"]();
+      sec = document.getElementById("t-" + id);
+    }
+    if (!sec) return;
+    sec.scrollIntoView({ block: "start" });
+    each(main.querySelectorAll(".is-target"), function (el) {
+      el.classList.remove("is-target");
+    });
+    var sign = sec.querySelector(".guide");
+    void sign.offsetWidth; // so choosing the same topic twice rings it again
+    sign.classList.add("is-target");
+    clearTimeout(flashTimer);
+    flashTimer = setTimeout(function () {
+      sign.classList.remove("is-target");
+    }, 1500);
+    var h = sec.querySelector("h2");
+    if (h) h.focus({ preventScroll: true });
+    spy();
   }
 
   function toast(msg) {
@@ -614,13 +771,19 @@
       refreshList();
     },
     jump: function (el) {
-      var sec = document.getElementById("t-" + el.getAttribute("data-topic"));
-      if (!sec) {
-        // the topic is filtered out: show everything, then go there
-        actions["clear-filter"]();
-        sec = document.getElementById("t-" + el.getAttribute("data-topic"));
+      var id = el.getAttribute("data-topic");
+      if (ui.tab !== "facts") {
+        // chosen from the topic list while on Practice: open Must know there
+        ui.jumpTo = id;
+        go("facts");
+        return;
       }
-      if (sec) sec.scrollIntoView({ block: "start", behavior: calm() ? "auto" : "smooth" });
+      jumpTo(id);
+    },
+    chips: function (el) {
+      var row = document.getElementById("chips");
+      var step = Math.max(160, row.clientWidth - 150);
+      row.scrollBy({ left: Number(el.getAttribute("data-dir")) * step, behavior: calm() ? "auto" : "smooth" });
     },
     "practice-topic": function (el) {
       state.scope = el.getAttribute("data-topic");
@@ -694,6 +857,15 @@
   };
 
   document.addEventListener("click", function (ev) {
+    // The two page links. A link to the page you are already on changes nothing
+    // by itself, so it is handled here: it takes you back to that page's start
+    // (from a set's results to the Practice page, say).
+    var tab = ev.target.closest(".tab");
+    if (tab && ev.button === 0 && !ev.metaKey && !ev.ctrlKey && !ev.shiftKey && !ev.altKey) {
+      ev.preventDefault();
+      go(tab.id === "tab-practice" ? "practice" : "facts");
+      return;
+    }
     var el = ev.target.closest("[data-act]");
     if (!el || el.tagName === "SELECT" || el.tagName === "INPUT") return;
     var fn = actions[el.getAttribute("data-act")];
@@ -721,21 +893,59 @@
     searchTimer = setTimeout(refreshList, 120);
   });
 
-  // In a question: 1-4 or A-D picks an answer.
+  /* Keyboard.
+   * Must know:   /  goes to the search box.
+   * A question:  1-4 or A-D picks an answer; once answered, Enter or the
+   *              right arrow goes on; Esc leaves the set for later. */
   document.addEventListener("keydown", function (ev) {
-    if (ui.tab !== "practice" || ui.mode !== "quiz" || !state.current) return;
-    if (ev.metaKey || ev.ctrlKey || ev.altKey) return;
+    if (ev.metaKey || ev.ctrlKey || ev.altKey || ev.isComposing) return;
+    if (document.querySelector("dialog[open]")) return;
+    var el = ev.target;
+    var tag = el && el.tagName;
+    var typing = tag === "INPUT" || tag === "SELECT" || tag === "TEXTAREA";
+    var k = ev.key || "";
+
+    if (ui.tab === "facts") {
+      var box = document.getElementById("search");
+      if (k === "/" && !typing && box) {
+        ev.preventDefault();
+        box.focus();
+        box.select();
+      }
+      return;
+    }
+
+    if (ui.mode !== "quiz" || !state.current || typing) return;
     var c = state.current;
-    var k = ev.key.toLowerCase();
-    var i = "1234".indexOf(k);
-    if (i < 0) i = "abcd".indexOf(k);
-    if (i >= 0 && k.length === 1 && c.ans.length <= c.i && i < c.qs[c.i].opts.length) {
+    if (k === "Escape") {
+      ev.preventDefault();
+      actions.pause();
+      return;
+    }
+    if (c.ans.length > c.i) {
+      // Enter on a focused button already presses that button
+      var onControl = tag === "BUTTON" || tag === "A";
+      if (k === "ArrowRight" || (k === "Enter" && !onControl)) {
+        ev.preventDefault();
+        next();
+      }
+      return;
+    }
+    var lk = k.toLowerCase();
+    var i = "1234".indexOf(lk);
+    if (i < 0) i = "abcd".indexOf(lk);
+    if (lk.length === 1 && i >= 0 && i < c.qs[c.i].opts.length) {
       ev.preventDefault();
       answer(i);
     }
   });
 
   window.addEventListener("hashchange", route);
+  window.addEventListener("scroll", spySoon, { passive: true });
+  window.addEventListener("resize", function () {
+    syncArrows();
+    spySoon();
+  });
 
   if (state.current && location.hash === "#practice") ui.tab = "practice";
   route();
