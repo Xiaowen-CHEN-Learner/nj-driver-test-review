@@ -1,0 +1,75 @@
+<!DOCTYPE html>
+<html lang="zh-Hans">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>新泽西驾照笔试复习</title>
+<meta name="claude:search" content="A review app for the New Jersey driver knowledge test, in Chinese and English. One page lists the points to memorize by topic, with answers on yellow plates and manual page numbers; the other gives practice sets of ten questions, and each new set re-tests what was answered wrong in a different form. Styled after US road signs. Also known as NJ driving test prep, 新泽西驾照笔试复习, 驾考必背与练习题.">
+<meta name="description" content="新泽西州驾照笔试复习：必背要点和每组十题的练习，答错的内容会在下一组换一种问法重考。NJ driver knowledge test review in Chinese and English.">
+<meta name="theme-color" content="#00704A">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" href="icons/icon.svg" type="image/svg+xml">
+<link rel="apple-touch-icon" href="icons/apple-touch-icon.png">
+<link rel="preload" href="fonts/overpass-latin-wght-normal.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="stylesheet" href="css/app.css">
+</head>
+<body>
+<a class="skip" href="#main">跳到内容 / Skip to content</a>
+
+<header class="hdr" id="hdr">
+  <div class="hdr-sign">
+    <button type="button" class="hdr-tab" id="langbtn" data-act="lang" lang="en">EN</button>
+    <h1 id="apptitle">新泽西驾照笔试复习</h1>
+    <p id="appsub">依据 2026 年《新泽西州驾驶员手册》中文版</p>
+  </div>
+</header>
+
+<main id="main" tabindex="-1"></main>
+
+<nav class="tabbar" id="tabbar" aria-label="主要栏目">
+  <a class="tab" id="tab-facts" href="#facts">必背</a>
+  <a class="tab" id="tab-practice" href="#practice">练习</a>
+</nav>
+
+<dialog class="sheet" id="about" aria-labelledby="about-title">
+  <h2 id="about-title">关于这个复习工具</h2>
+  <div id="about-body"></div>
+  <div class="sheet-actions">
+    <button type="button" class="btn btn-danger" id="about-reset" data-act="reset">清除全部进度</button>
+    <button type="button" class="btn btn-primary" id="about-close" data-act="about-close">关闭</button>
+  </div>
+</dialog>
+
+<dialog class="sheet sheet-ask" id="confirm" aria-labelledby="confirm-text">
+  <p id="confirm-text"></p>
+  <div class="sheet-actions">
+    <button type="button" class="btn" id="confirm-no" data-act="confirm-no">取消</button>
+    <button type="button" class="btn btn-danger" id="confirm-yes" data-act="confirm-yes">确定</button>
+  </div>
+</dialog>
+
+<div class="toast" id="toast" role="status" aria-live="polite"></div>
+
+<noscript><p class="noscript">这个复习工具需要 JavaScript 才能运行。This review tool needs JavaScript to run.</p></noscript>
+
+<script src="js/core.js"></script>
+<script src="js/data/00-topics.js"></script>
+<script src="js/data/01-lic.js"></script>
+<script src="js/data/02-belt.js"></script>
+<script src="js/data/03-ctrl.js"></script>
+<script src="js/data/04-speed.js"></script>
+<script src="js/data/05-row.js"></script>
+<script src="js/data/06-stop.js"></script>
+<script src="js/data/07-park.js"></script>
+<script src="js/data/08-def.js"></script>
+<script src="js/data/09-emg.js"></script>
+<script src="js/data/10-alc.js"></script>
+<script src="js/data/11-pts.js"></script>
+<script src="js/data/12-share.js"></script>
+<script src="js/data/13-sign.js"></script>
+<script src="js/signs.js"></script>
+<script src="js/engine.js"></script>
+<script src="js/i18n.js"></script>
+<script src="js/app.js"></script>
+</body>
+</html>

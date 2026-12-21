@@ -1,0 +1,752 @@
+/* The interface: two pages (Must know, Practice) drawn from the fact bank
+ * and the practice engine. Progress is kept in this browser's localStorage. */
+(function () {
+  "use strict";
+  var NJ = window.NJ;
+  var E = NJ.engine;
+  var KEY = "njdt.v1";
+  var rng = Math.random;
+  var LETTERS = "ABCD";
+
+  var state = load();
+  var ui = { tab: "facts", mode: "home", filter: "all", query: "" };
+  var main = document.getElementById("main");
+  var searchTimer = null;
+  var toastTimer = null;
+
+  /* ---------- storage ---------- */
+
+  function load() {
+    var s = null;
+    try {
+      s = JSON.parse(localStorage.getItem(KEY) || "null");
+    } catch (e) {
+      s = null;
+    }
+    if (!s || s.v !== 1 || typeof s.facts !== "object") return E.newState();
+    var fresh = E.newState();
+    Object.keys(fresh).forEach(function (k) {
+      if (s[k] === undefined) s[k] = fresh[k];
+    });
+    // drop anything that points at facts which no longer exist
+    function known(q) {
+      return !!NJ.byId[q.fid];
+    }
+    if (s.current && !(s.current.qs || []).every(known)) s.current = null;
+    if (s.review && !(s.review.qs || []).every(known)) s.review = null;
+    if (s.plan && !(s.plan.items || []).every(known)) s.plan = null;
+    if (s.scope !== "all" && !NJ.topics.some(function (t) { return t.id === s.scope; })) s.scope = "all";
+    return s;
+  }
+
+  function save() {
+    try {
+      localStorage.setItem(KEY, JSON.stringify(state));
+    } catch (e) {
+      /* private mode or full storage: the app still works for this visit */
+    }
+  }
+
+  /* ---------- text helpers ---------- */
+
+  function lang() {
+    return state.lang === "en" ? "en" : "zh";
+  }
+  function other() {
+    return lang() === "zh" ? "en" : "zh";
+  }
+  function L(o) {
+    return o ? o[lang()] : "";
+  }
+  function t(key, vars) {
+    var s = NJ.text[lang()][key];
+    if (s == null) s = key;
+    if (vars) {
+      Object.keys(vars).forEach(function (k) {
+        s = s.split("{" + k + "}").join(vars[k]);
+      });
+    }
+    return s;
+  }
+  function esc(s) {
+    return String(s).replace(/[&<>"']/g, function (c) {
+      return { "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c];
+    });
+  }
+  function htmlLang(l) {
+    return l === "zh" ? "zh-Hans" : "en";
+  }
+
+  /* A statement's parts as HTML.
+   * full  – answers and key values on yellow plates
+   * blank – the answer replaced by a gap
+   * claim – a filled-in value, marked as the thing being judged */
+  function parts(ps, mode) {
+    return ps
+      .map(function (p) {
+        if (p.k === "t") return esc(p.v);
+        if (p.k === "v") return '<span class="claim">' + esc(p.v) + "</span>";
+        if (mode === "full") return '<mark class="plq' + (isShort(p.v) ? " plq-s" : "") + '">' + esc(p.v) + "</mark>";
+        if (p.k === "b") return '<span class="gap" role="img" aria-label="' + (lang() === "zh" ? "空格" : "blank") + '"></span>';
+        return esc(p.v);
+      })
+      .join("");
+  }
+  /* Short answers stay on one line; long ones may wrap like running text. */
+  function isShort(v) {
+    return v.length <= (/[\u3400-\u9fff]/.test(v) ? 14 : 26);
+  }
+  function plain(ps) {
+    return ps
+      .map(function (p) {
+        return p.v;
+      })
+      .join("");
+  }
+
+  /* ---------- Must know ---------- */
+
+  function matches(f) {
+    if (ui.filter === "core" && f.w !== 3) return false;
+    if (ui.filter === "weak" && E.status(state, f.id) !== "weak") return false;
+    var q = ui.query.trim().toLowerCase();
+    if (!q) return true;
+    return (plain(f.zh) + " " + plain(f.en) + " " + (f.x ? f.x.zh + " " + f.x.en : "")).toLowerCase().indexOf(q) >= 0;
+  }
+
+  function statusMark(st) {
+    if (st === "weak") return '<span class="fact-st st-weak" role="img" aria-label="' + t("fact.weak") + '">✕</span>';
+    if (st === "done") return '<span class="fact-st st-done" role="img" aria-label="' + t("fact.done") + '">✓</span>';
+    return "";
+  }
+
+  function factRow(f) {
+    var st = E.status(state, f.id);
+    var r = state.facts[f.id];
+    return (
+      '<li class="fact st-' + st + '" data-fid="' + f.id + '">' +
+      '<button type="button" class="fact-main" data-act="fact" aria-expanded="false">' +
+      (f.sign ? '<span class="fact-sign">' + NJ.sign(f.sign) + "</span>" : "") +
+      '<span class="fact-text">' +
+      (f.w === 3 ? '<span class="star" role="img" aria-label="' + t("fact.core") + '">★</span>' : "") +
+      parts(f[lang()], "full") +
+      "</span>" +
+      statusMark(st) +
+      "</button>" +
+      '<div class="fact-more" hidden>' +
+      '<p class="fact-alt" lang="' + htmlLang(other()) + '">' + parts(f[other()], "full") + "</p>" +
+      (f.x ? '<p class="fact-note">' + esc(L(f.x)) + "</p>" : "") +
+      '<p class="fact-meta">' + t("fact.page", { p: f.p }) + "</p>" +
+      '<p class="fact-meta">' + t("fact." + st) + (r && r.seen ? (lang() === "zh" ? "（" : " (") + t("fact.count", { r: r.right, w: r.wrong }) + (lang() === "zh" ? "）" : ")") : "") + "</p>" +
+      "</div></li>"
+    );
+  }
+
+  function meter(s, cls) {
+    var label = [t("p.legend.done", { k: s.done }), t("p.legend.ok", { k: s.ok }), t("p.legend.weak", { k: s.weak }), t("p.legend.new", { k: s.total - s.seen })].join(lang() === "zh" ? "，" : ", ");
+    function seg(n, c) {
+      return n ? '<i class="' + c + '" style="flex-grow:' + n + '"></i>' : "";
+    }
+    return '<div class="meter ' + (cls || "") + '" role="img" aria-label="' + esc(label) + '">' + seg(s.done, "m-done") + seg(s.ok, "m-ok") + seg(s.weak, "m-weak") + seg(s.total - s.seen, "m-new") + "</div>";
+  }
+
+  function topicSection(tp, idx, facts) {
+    var s = E.stats(state, tp.id);
+    var html =
+      '<section class="topic" id="t-' + tp.id + '" aria-labelledby="h-' + tp.id + '">' +
+      '<header class="guide">' +
+      '<div class="guide-top"><span class="route" aria-hidden="true">' + (idx + 1) + '</span><h2 id="h-' + tp.id + '">' + esc(L(tp)) + "</h2></div>" +
+      '<div class="guide-row"><p class="guide-meta">' + t("topic.pages", { p: tp.pages }) + "<br>" + t("topic.progress", { a: s.done, n: s.total }) + "</p>" +
+      '<button type="button" class="btn btn-onguide" data-act="practice-topic" data-topic="' + tp.id + '">' + t("topic.practice") + "</button></div>" +
+      meter(s, "meter-onguide") +
+      "</header>";
+    var order = [];
+    var by = {};
+    facts.forEach(function (f) {
+      var g = f.g || "_";
+      if (!by[g]) {
+        by[g] = [];
+        order.push(g);
+      }
+      by[g].push(f);
+    });
+    order.forEach(function (g) {
+      var def = NJ.groups[g];
+      html +=
+        '<div class="panel">' +
+        (def ? "<h3>" + esc(L(def)) + "</h3>" + (def.note ? '<p class="note">' + esc(L(def.note)) + "</p>" : "") : "") +
+        '<ul class="facts">' + by[g].map(factRow).join("") + "</ul></div>";
+    });
+    return html + "</section>";
+  }
+
+  function factList() {
+    var out = "";
+    NJ.topics.forEach(function (tp, i) {
+      var facts = NJ.facts.filter(function (f) {
+        return f.t === tp.id && matches(f);
+      });
+      if (facts.length) out += topicSection(tp, i, facts);
+    });
+    if (!out) {
+      var q = ui.query.trim();
+      out =
+        '<div class="panel empty"><p>' +
+        (q ? t("facts.empty.search", { q: esc(q) }) : t("facts.empty.weak")) +
+        '</p><button type="button" class="btn" data-act="clear-filter">' + t("facts.empty.clear") + "</button></div>";
+    }
+    return out;
+  }
+
+  function filterBtn(id) {
+    return '<button type="button" class="seg' + (ui.filter === id ? " is-on" : "") + '" data-act="filter" data-f="' + id + '" aria-pressed="' + (ui.filter === id) + '">' + t("filter." + id) + "</button>";
+  }
+
+  function viewFacts() {
+    var core = NJ.facts.filter(function (f) {
+      return f.w === 3;
+    }).length;
+    return (
+      '<section class="intro">' +
+      '<div class="reg-sign"><span>' + t("facts.sign1") + "</span><span>" + t("facts.sign2") + "</span></div>" +
+      "<p>" + t("facts.intro", { n: NJ.facts.length, c: core }) + "</p>" +
+      "</section>" +
+      '<div class="tools">' +
+      '<input type="search" id="search" class="search" placeholder="' + t("facts.search") + '" aria-label="' + t("facts.search.label") + '" value="' + esc(ui.query) + '" autocomplete="off" enterkeyhint="search">' +
+      '<div class="tools-row"><div class="segs" role="group" aria-label="' + t("filter.label") + '">' + filterBtn("all") + filterBtn("core") + filterBtn("weak") + "</div>" +
+      '<label class="switch"><input type="checkbox" id="mask" data-act="mask"' + (state.mask ? " checked" : "") + "><span>" + t("mask.label") + "</span></label></div>" +
+      '<p class="mask-hint" id="maskhint"' + (state.mask ? "" : " hidden") + ">" + t("mask.hint") + "</p>" +
+      "</div>" +
+      '<nav class="chips" aria-label="' + t("topics.label") + '">' +
+      NJ.topics
+        .map(function (tp, i) {
+          return '<button type="button" class="chip" data-act="jump" data-topic="' + tp.id + '"><span class="route" aria-hidden="true">' + (i + 1) + "</span>" + esc(L(tp)) + "</button>";
+        })
+        .join("") +
+      "</nav>" +
+      '<div id="factlist" class="' + (state.mask ? "is-masked" : "") + '">' + factList() + "</div>" +
+      footer()
+    );
+  }
+
+  function footer() {
+    return '<footer class="foot"><button type="button" class="linkish" data-act="about">' + t("about.link") + "</button></footer>";
+  }
+
+  /* ---------- Practice: home ---------- */
+
+  function mixList(plan) {
+    var m = E.mix(plan);
+    var html = '<ul class="mix">';
+    ["redo", "near", "review", "new", "more"].forEach(function (role) {
+      if (m[role]) html += '<li class="mix-' + role + '"><i aria-hidden="true"></i>' + t("p.mix." + role, { k: m[role] }) + "</li>";
+    });
+    return html + "</ul>";
+  }
+
+  function history() {
+    var h = state.history.slice(-12);
+    if (!h.length) return '<p class="muted">' + t("p.hist.empty") + "</p>";
+    return (
+      '<div class="bars" role="img" aria-label="' +
+      esc(h.map(function (x) { return t("p.hist.bar", { n: x.n, s: x.score, m: x.total }); }).join(lang() === "zh" ? "；" : "; ")) +
+      '"><span class="passline" aria-hidden="true"></span>' +
+      h
+        .map(function (x) {
+          var pct = x.total ? Math.round((x.score / x.total) * 100) : 0;
+          return (
+            '<span class="bar' + (pct >= 80 ? " is-pass" : "") + (x.partial ? " is-partial" : "") + '" aria-hidden="true">' +
+            '<span class="bar-val' + (pct >= 25 ? " is-in" : "") + '" style="bottom:' + Math.max(pct, 3) + '%">' + x.score + (x.total !== E.SET_SIZE ? "/" + x.total : "") + "</span>" +
+            '<span class="bar-fill" style="height:' + Math.max(pct, 3) + '%"></span><span class="bar-n">' + x.n + "</span></span>"
+          );
+        })
+        .join("") +
+      '</div><p class="muted">' + t("p.hist.pass") + "</p>"
+    );
+  }
+
+  function viewPractice() {
+    var st = E.stats(state);
+    var html =
+      '<section class="panel overall">' +
+      '<p class="overall-num"><span class="overall-label">' + t("p.mastered") + '</span><span class="num">' + st.done + '</span><span class="overall-of">' + t("p.of", { n: st.total }) + "</span></p>" +
+      meter(st) +
+      '<ul class="legend"><li class="l-done">' + t("p.legend.done", { k: st.done }) + '</li><li class="l-ok">' + t("p.legend.ok", { k: st.ok }) + '</li><li class="l-weak">' + t("p.legend.weak", { k: st.weak }) + '</li><li class="l-new">' + t("p.legend.new", { k: st.total - st.seen }) + "</li></ul>" +
+      "</section>";
+
+    if (state.current) {
+      var c = state.current;
+      html +=
+        '<section class="panel next">' +
+        "<h2>" + t("p.resume", { n: c.n }) + "</h2>" +
+        "<p>" + t("p.resume.meta", { k: c.ans.length, m: c.qs.length }) + "</p>" +
+        '<button type="button" class="btn btn-primary btn-wide" data-act="resume">' + t("p.resume.go") + "</button>" +
+        '<button type="button" class="btn btn-wide" data-act="drop">' + t("p.resume.drop") + "</button>" +
+        "</section>";
+    } else {
+      var plan = E.ensurePlan(state, rng);
+      html +=
+        '<section class="panel next">' +
+        "<h2>" + t("p.next", { n: plan.n }) + "</h2>" +
+        (state.done === 0 && state.scope === "all" && E.mix(plan).new === plan.items.length ? "<p>" + t("p.first") + "</p>" : mixList(plan)) +
+        '<label class="scope"><span>' + t("p.scope") + '</span><select id="scope" data-act="scope">' +
+        '<option value="all"' + (state.scope === "all" ? " selected" : "") + ">" + t("p.scope.all") + "</option>" +
+        NJ.topics
+          .map(function (tp, i) {
+            return '<option value="' + tp.id + '"' + (state.scope === tp.id ? " selected" : "") + ">" + (i + 1) + ". " + esc(L(tp)) + "</option>";
+          })
+          .join("") +
+        "</select></label>" +
+        '<button type="button" class="btn btn-primary btn-wide" data-act="start">' + t("p.start", { n: plan.n }) + "</button>" +
+        "</section>";
+    }
+
+    var weak = NJ.facts
+      .filter(function (f) {
+        return E.status(state, f.id) === "weak";
+      })
+      .sort(function (a, b) {
+        var ra = state.facts[a.id];
+        var rb = state.facts[b.id];
+        return ra.box - rb.box || rb.last - ra.last;
+      });
+    if (weak.length) {
+      html +=
+        '<section class="panel">' +
+        "<h2>" + t("p.weak", { k: weak.length }) + "</h2>" +
+        '<ul class="facts facts-plain">' +
+        weak
+          .slice(0, 4)
+          .map(function (f) {
+            return '<li class="fact st-weak"><div class="fact-main">' + (f.sign ? '<span class="fact-sign">' + NJ.sign(f.sign) + "</span>" : "") + '<span class="fact-text">' + parts(f[lang()], "full") + "</span></div></li>";
+          })
+          .join("") +
+        "</ul>" +
+        (weak.length > 4 ? '<p class="muted">' + t("p.weak.more", { k: weak.length - 4 }) + "</p>" : "") +
+        '<button type="button" class="btn btn-wide" data-act="weak-all">' + t("p.weak.all") + "</button>" +
+        "</section>";
+    }
+
+    html +=
+      '<section class="panel"><h2>' + t("p.hist") + "</h2>" + history() + "</section>" +
+      '<section class="panel how"><h2>' + t("p.how") + "</h2><ol><li>" + t("p.how.1") + "</li><li>" + t("p.how.2") + "</li><li>" + t("p.how.3") + "</li></ol></section>" +
+      footer();
+    return html;
+  }
+
+  /* ---------- Practice: a question ---------- */
+
+  function viewQuiz() {
+    var c = state.current;
+    var q = c.qs[c.i];
+    var f = NJ.byId[q.fid];
+    var done = c.ans.length > c.i ? c.ans[c.i] : null;
+    var lg = lang();
+    var pictures = q.opts.some(function (o) {
+      return o.sign;
+    });
+
+    var stem;
+    if (q.kind === "cloze") stem = parts(q.stmt[lg], "blank");
+    else if (q.kind === "tf") stem = parts(q.stmt[lg], "claim");
+    else stem = esc(L(q.stem));
+
+    var html =
+      '<div class="quiz">' +
+      '<div class="quiz-top">' +
+      '<button type="button" class="icon-btn" data-act="pause" aria-label="' + t("q.pause") + '"><span aria-hidden="true">✕</span></button>' +
+      '<span class="quiz-set">' + t("q.set", { n: c.n }) + "</span>" +
+      '<span class="quiz-count" aria-hidden="true">' + (c.i + 1) + " / " + c.qs.length + "</span></div>" +
+      '<div class="lane" role="img" aria-label="' + t("q.of", { i: c.i + 1, m: c.qs.length }) + '">' +
+      c.qs
+        .map(function (_, i) {
+          return '<i class="' + (i < c.ans.length ? (c.ans[i].ok ? "ok" : "bad") : i === c.i ? "now" : "") + '"></i>';
+        })
+        .join("") +
+      "</div>" +
+      '<p class="role role-' + q.role + '">' + t("role." + q.role) + "</p>" +
+      '<div class="qcard">' +
+      (q.kind === "cloze" || q.kind === "tf" ? '<p class="kind">' + t("kind." + q.kind) + "</p>" : "") +
+      (q.sign ? '<div class="qsign" role="img" aria-label="' + t("q.sign") + '">' + NJ.sign(q.sign) + "</div>" : "") +
+      '<h2 class="stem" id="stem" tabindex="-1">' + stem + "</h2>" +
+      "</div>" +
+      '<div class="opts' + (pictures ? " opts-pics" : "") + (q.kind === "tf" ? " opts-tf" : "") + '">' +
+      q.opts
+        .map(function (o, i) {
+          var cls = "opt";
+          var mark = "";
+          if (done) {
+            if (o.ok) {
+              cls += " is-right";
+              mark = '<span class="opt-mark" aria-hidden="true">✓</span>';
+            } else if (i === done.pick) {
+              cls += " is-wrong";
+              mark = '<span class="opt-mark" aria-hidden="true">✕</span>';
+            }
+          }
+          return (
+            '<button type="button" class="' + cls + '" data-act="answer" data-i="' + i + '"' + (done ? " disabled" : "") +
+            (o.sign ? ' aria-label="' + t("q.choice", { l: LETTERS[i] }) + '"' : "") + ">" +
+            '<span class="opt-key" aria-hidden="true">' + LETTERS[i] + "</span>" +
+            (o.sign ? NJ.sign(o.sign) : '<span class="opt-text">' + esc(o[lg]) + "</span>") +
+            mark +
+            "</button>"
+          );
+        })
+        .join("") +
+      "</div>";
+
+    if (done) {
+      html +=
+        '<div class="fb ' + (done.ok ? "fb-ok" : "fb-bad") + '" id="fb">' +
+        '<p class="fb-head" role="status">' + (done.ok ? t("q.right") : t("q.wrong")) + "</p>" +
+        '<div class="fb-body">' +
+        '<div class="fb-fact">' + (f.sign ? '<span class="fact-sign">' + NJ.sign(f.sign) + "</span>" : "") + "<p>" + parts(f[lg], "full") + "</p></div>" +
+        (f.x ? '<p class="fb-note">' + esc(L(f.x)) + "</p>" : "") +
+        '<p class="fb-alt" lang="' + htmlLang(other()) + '">' + parts(f[other()], "full") + "</p>" +
+        '<p class="fb-meta">' + t("fact.page", { p: f.p }) + "</p>" +
+        "</div></div>" +
+        '<div class="quiz-foot"><button type="button" class="btn btn-primary btn-wide" id="nextbtn" data-act="next">' +
+        (c.i + 1 < c.qs.length ? t("q.next") : t("q.finish")) +
+        "</button></div>";
+    }
+    return html + "</div>";
+  }
+
+  /* ---------- Practice: results ---------- */
+
+  function viewResult() {
+    var c = state.review;
+    var lg = lang();
+    var m = c.ans.length;
+    var score = c.ans.filter(function (a) {
+      return a.ok;
+    }).length;
+    var missed = c.ans.filter(function (a) {
+      return !a.ok;
+    });
+    var plan = E.ensurePlan(state, rng);
+    var need = Math.ceil(m * 0.8);
+
+    function row(a) {
+      var f = NJ.byId[a.fid];
+      return (
+        '<li class="fact ' + (a.ok ? "st-right" : "st-weak") + '"><div class="fact-main">' +
+        (f.sign ? '<span class="fact-sign">' + NJ.sign(f.sign) + "</span>" : "") +
+        '<span class="fact-text">' + parts(f[lg], "full") + "</span>" +
+        '<span class="fact-st ' + (a.ok ? "st-done" : "st-weak") + '" aria-hidden="true">' + (a.ok ? "✓" : "✕") + "</span>" +
+        "</div></li>"
+      );
+    }
+
+    return (
+      '<div class="result">' +
+      '<h2 class="page-title" id="stem" tabindex="-1">' + t("r.title", { n: c.n }) + "</h2>" +
+      '<div class="score-sign" role="img" aria-label="' + score + " / " + m + '"><span class="ss-top">' + t("r.sign.top") + '</span><span class="ss-num">' + score + '</span><span class="ss-bot">' + t("r.sign.bottom", { m: m }) + "</span></div>" +
+      '<p class="verdict">' + (score === m ? t("r.allright") + " " : "") + (score >= need ? t("r.pass") : t("r.fail", { k: need - score })) + "</p>" +
+      (missed.length
+        ? '<section class="panel"><h2>' + t("r.missed", { k: missed.length }) + '</h2><p class="muted">' + t("r.missed.note") + '</p><ul class="facts facts-plain">' + missed.map(row).join("") + "</ul></section>"
+        : "") +
+      '<section class="panel next"><h2>' + t("r.next.title", { n: plan.n }) + "</h2>" + mixList(plan) +
+      '<button type="button" class="btn btn-primary btn-wide" data-act="start">' + t("r.next", { n: plan.n }) + "</button>" +
+      '<button type="button" class="btn btn-wide" data-act="to-facts">' + t("r.back") + "</button></section>" +
+      '<section class="panel"><h2>' + t("r.list") + '</h2><ul class="facts facts-plain">' + c.ans.map(row).join("") + "</ul></section>" +
+      "</div>"
+    );
+  }
+
+  /* ---------- drawing the page ---------- */
+
+  function render(keepScroll) {
+    var lg = lang();
+    document.documentElement.lang = htmlLang(lg);
+    document.title = t("app.title");
+    document.getElementById("apptitle").textContent = t("app.title");
+    document.getElementById("appsub").textContent = t("app.sub");
+    var lb = document.getElementById("langbtn");
+    lb.textContent = t("lang.to");
+    lb.setAttribute("aria-label", t("lang.aria"));
+    lb.setAttribute("lang", htmlLang(other()));
+    document.getElementById("tabbar").setAttribute("aria-label", t("nav.label"));
+    ["facts", "practice"].forEach(function (id) {
+      var a = document.getElementById("tab-" + id);
+      a.textContent = t("tab." + id);
+      if (ui.tab === id) a.setAttribute("aria-current", "page");
+      else a.removeAttribute("aria-current");
+    });
+
+    var view;
+    if (ui.tab === "facts") view = viewFacts();
+    else if (ui.mode === "quiz" && state.current) view = viewQuiz();
+    else if (ui.mode === "result" && state.review) view = viewResult();
+    else {
+      ui.mode = "home";
+      view = viewPractice();
+    }
+    document.body.classList.toggle("is-quiz", ui.tab === "practice" && ui.mode === "quiz");
+    main.innerHTML = view;
+
+    document.getElementById("about-title").textContent = t("about.title");
+    document.getElementById("about-body").innerHTML =
+      "<p>" + t("about.src") + "</p><p>" + t("about.signs") + "</p><p>" + t("about.law") + "</p><p>" + t("about.store") + "</p>";
+    document.getElementById("about-reset").textContent = t("about.reset");
+    document.getElementById("about-close").textContent = t("about.close");
+
+    save();
+    if (!keepScroll) window.scrollTo(0, 0);
+  }
+
+  function refreshList() {
+    var list = document.getElementById("factlist");
+    if (list) list.innerHTML = factList();
+    Array.prototype.forEach.call(document.querySelectorAll(".seg"), function (b) {
+      var on = b.getAttribute("data-f") === ui.filter;
+      b.classList.toggle("is-on", on);
+      b.setAttribute("aria-pressed", on);
+    });
+  }
+
+  function toast(msg) {
+    var el = document.getElementById("toast");
+    el.textContent = msg;
+    el.classList.add("is-on");
+    clearTimeout(toastTimer);
+    toastTimer = setTimeout(function () {
+      el.classList.remove("is-on");
+    }, 2400);
+  }
+
+  /* A yes/no question asked in the page itself (browser confirm boxes are
+   * blocked in some embedded views). */
+  var pending = null;
+  function ask(message, yesLabel, fn) {
+    var d = document.getElementById("confirm");
+    if (!d.showModal) {
+      if (window.confirm(message)) fn();
+      return;
+    }
+    document.getElementById("confirm-text").textContent = message;
+    document.getElementById("confirm-yes").textContent = yesLabel;
+    document.getElementById("confirm-no").textContent = t("confirm.cancel");
+    pending = fn;
+    d.showModal();
+  }
+
+  function calm() {
+    return window.matchMedia && window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+  }
+
+  /* ---------- actions ---------- */
+
+  function go(tab) {
+    if (location.hash !== "#" + tab) location.hash = "#" + tab;
+    else route();
+  }
+
+  function route() {
+    var tab = location.hash === "#practice" ? "practice" : "facts";
+    if (tab !== ui.tab || ui.mode !== "home") {
+      ui.tab = tab;
+      ui.mode = "home";
+    }
+    render();
+  }
+
+  function startSet() {
+    E.start(state, rng);
+    ui.tab = "practice";
+    ui.mode = "quiz";
+    render();
+    focusStem();
+  }
+
+  function focusStem() {
+    var el = document.getElementById("stem");
+    if (el) el.focus({ preventScroll: true });
+  }
+
+  function answer(i) {
+    var c = state.current;
+    if (!c || c.ans.length > c.i) return;
+    E.answer(state, i);
+    render(true);
+    var fb = document.getElementById("fb");
+    if (fb) fb.scrollIntoView({ block: "nearest", behavior: calm() ? "auto" : "smooth" });
+    var nb = document.getElementById("nextbtn");
+    if (nb) nb.focus({ preventScroll: true });
+  }
+
+  function next() {
+    var c = state.current;
+    if (!c || c.ans.length <= c.i) return;
+    if (E.next(state)) {
+      render();
+    } else {
+      E.finish(state, rng);
+      ui.mode = "result";
+      render();
+    }
+    focusStem();
+  }
+
+  var actions = {
+    lang: function () {
+      state.lang = other();
+      render(true);
+    },
+    fact: function (el) {
+      var li = el.closest(".fact");
+      var more = li.querySelector(".fact-more");
+      var open = more.hidden;
+      more.hidden = !open;
+      li.classList.toggle("is-open", open);
+      el.setAttribute("aria-expanded", open);
+    },
+    filter: function (el) {
+      ui.filter = el.getAttribute("data-f");
+      refreshList();
+    },
+    "clear-filter": function () {
+      ui.filter = "all";
+      ui.query = "";
+      var s = document.getElementById("search");
+      if (s) s.value = "";
+      refreshList();
+    },
+    jump: function (el) {
+      var sec = document.getElementById("t-" + el.getAttribute("data-topic"));
+      if (!sec) {
+        // the topic is filtered out: show everything, then go there
+        actions["clear-filter"]();
+        sec = document.getElementById("t-" + el.getAttribute("data-topic"));
+      }
+      if (sec) sec.scrollIntoView({ block: "start", behavior: calm() ? "auto" : "smooth" });
+    },
+    "practice-topic": function (el) {
+      state.scope = el.getAttribute("data-topic");
+      state.plan = null;
+      save();
+      go("practice");
+    },
+    about: function () {
+      var d = document.getElementById("about");
+      if (d.showModal) d.showModal();
+      else d.setAttribute("open", "");
+    },
+    "about-close": function () {
+      var d = document.getElementById("about");
+      if (d.close) d.close();
+      else d.removeAttribute("open");
+    },
+    reset: function () {
+      ask(t("about.reset.confirm"), t("about.reset"), function () {
+        var keep = state.lang;
+        state = E.newState();
+        state.lang = keep;
+        ui.mode = "home";
+        ui.filter = "all";
+        actions["about-close"]();
+        render();
+        toast(t("about.reset.done"));
+      });
+    },
+    "confirm-yes": function () {
+      var fn = pending;
+      pending = null;
+      document.getElementById("confirm").close();
+      if (fn) fn();
+    },
+    "confirm-no": function () {
+      pending = null;
+      document.getElementById("confirm").close();
+    },
+    start: startSet,
+    resume: function () {
+      ui.mode = "quiz";
+      render();
+      focusStem();
+    },
+    drop: function () {
+      function end() {
+        E.abandon(state, rng);
+        ui.mode = "home";
+        render();
+      }
+      if (state.current.ans.length) ask(t("q.close.confirm"), t("p.resume.drop"), end);
+      else end();
+    },
+    pause: function () {
+      ui.mode = "home";
+      render();
+    },
+    answer: function (el) {
+      answer(Number(el.getAttribute("data-i")));
+    },
+    next: next,
+    "weak-all": function () {
+      ui.filter = "weak";
+      ui.query = "";
+      go("facts");
+    },
+    "to-facts": function () {
+      go("facts");
+    }
+  };
+
+  document.addEventListener("click", function (ev) {
+    var el = ev.target.closest("[data-act]");
+    if (!el || el.tagName === "SELECT" || el.tagName === "INPUT") return;
+    var fn = actions[el.getAttribute("data-act")];
+    if (fn) fn(el, ev);
+  });
+
+  document.addEventListener("change", function (ev) {
+    var el = ev.target;
+    if (el.id === "scope") {
+      state.scope = el.value;
+      state.plan = null;
+      render(true);
+    } else if (el.id === "mask") {
+      state.mask = el.checked;
+      save();
+      document.getElementById("factlist").classList.toggle("is-masked", state.mask);
+      document.getElementById("maskhint").hidden = !state.mask;
+    }
+  });
+
+  document.addEventListener("input", function (ev) {
+    if (ev.target.id !== "search") return;
+    ui.query = ev.target.value;
+    clearTimeout(searchTimer);
+    searchTimer = setTimeout(refreshList, 120);
+  });
+
+  // In a question: 1-4 or A-D picks an answer.
+  document.addEventListener("keydown", function (ev) {
+    if (ui.tab !== "practice" || ui.mode !== "quiz" || !state.current) return;
+    if (ev.metaKey || ev.ctrlKey || ev.altKey) return;
+    var c = state.current;
+    var k = ev.key.toLowerCase();
+    var i = "1234".indexOf(k);
+    if (i < 0) i = "abcd".indexOf(k);
+    if (i >= 0 && k.length === 1 && c.ans.length <= c.i && i < c.qs[c.i].opts.length) {
+      ev.preventDefault();
+      answer(i);
+    }
+  });
+
+  window.addEventListener("hashchange", route);
+
+  if (state.current && location.hash === "#practice") ui.tab = "practice";
+  route();
+
+  if ("serviceWorker" in navigator && location.protocol === "https:") {
+    window.addEventListener("load", function () {
+      try {
+        navigator.serviceWorker.register("sw.js").catch(function () {});
+      } catch (e) {
+        /* embedded views may not allow service workers; the app works without one */
+      }
+    });
+  }
+})();
