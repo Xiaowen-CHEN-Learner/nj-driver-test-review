@@ -5,7 +5,7 @@
 // Raise V together with the ?v= numbers in index.html whenever the stylesheet
 // or a script changes. A new number makes browsers fetch the new files as a
 // set, and replaces the saved copy below.
-const V = "3";
+const V = "4";
 const CACHE = "njdt-" + V;
 
 const VERSIONED = [

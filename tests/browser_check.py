@@ -10,13 +10,11 @@ import sys
 
 from playwright.sync_api import sync_playwright
 
+from common import sign_in, state
+
 url = sys.argv[1] if len(sys.argv) > 1 else "http://localhost:8765/"
 out = sys.argv[2] if len(sys.argv) > 2 else "/tmp/shots"
 errors = []
-
-
-def state(page):
-    return json.loads(page.evaluate("localStorage.getItem('njdt.v1')"))
 
 
 def shot(page, name, full=False):
@@ -31,8 +29,11 @@ with sync_playwright() as p:
     page.on("pageerror", lambda e: errors.append(str(e)))
 
     page.goto(url)
-    page.wait_for_selector(".topic")
+    page.wait_for_selector(".gate")
     page.evaluate("document.fonts.ready")
+    shot(page, "00-start")
+    sign_in(page)
+    page.wait_for_selector(".topic")
     shot(page, "01-facts-top")
 
     # every sign drawing used by a fact exists

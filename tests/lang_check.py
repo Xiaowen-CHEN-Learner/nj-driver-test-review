@@ -11,14 +11,12 @@ import sys
 
 from playwright.sync_api import sync_playwright
 
+from common import sign_in, state
+
 url = sys.argv[1] if len(sys.argv) > 1 else "http://localhost:8765/nj-driver-test-review/"
 out = sys.argv[2] if len(sys.argv) > 2 else "/tmp/shots"
 assert url.endswith("/")
 errors, bad, outside = [], [], []
-
-
-def state(page):
-    return json.loads(page.evaluate("localStorage.getItem('njdt.v1')"))
 
 
 def watch(page):
@@ -61,6 +59,9 @@ with sync_playwright() as p:
     assert '<h1 id="apptitle">新泽西驾照笔试复习</h1>' in raw and '<html lang="zh-Hans"' in raw
 
     page.goto(url + "EN/")
+    page.wait_for_selector(".gate")
+    assert lang_of(page) == "en" and page.evaluate("document.getElementById('gate-title').textContent") == "Enter a name to start"
+    sign_in(page)
     page.wait_for_selector(".topic")
     page.evaluate("document.fonts.ready")
     assert lang_of(page) == "en" and page.title() == "NJ driver test review"
@@ -200,6 +201,9 @@ with sync_playwright() as p:
     pp = phone.new_page()
     watch(pp)
     pp.goto(url + "CN/")
+    pp.wait_for_selector(".gate")
+    assert pp.evaluate("document.getElementById('gate-title').textContent") == "先输入一个名字"
+    sign_in(pp, "手机")
     pp.wait_for_selector(".topic")
     assert lang_of(pp) == "zh-Hans" and pp.evaluate("getComputedStyle(document.querySelector('.chipbar')).display") != "none"
     pp.locator("#langbtn").tap()

@@ -82,6 +82,7 @@ export function langPage(html, lang, text) {
   inside('<p id="appsub">', t["app.sub"]);
   attr('<button type="button" class="hdr-tab" id="langbtn"', "lang", p.otherHtmlLang);
   inside('id="langbtn" data-act="lang" lang="' + p.otherHtmlLang + '">', t["lang.to"]);
+  inside('id="who-switch" data-act="switch">', t["who.switch"]);
   attr('<nav class="tabbar" id="tabbar"', "aria-label", t["nav.label"]);
   inside('<a class="tab" id="tab-facts" href="#facts">', t["tab.facts"]);
   inside('<a class="tab" id="tab-practice" href="#practice">', t["tab.practice"]);

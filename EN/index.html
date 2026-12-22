@@ -14,7 +14,7 @@
 <link rel="preload" href="../fonts/overpass-latin-wght-normal.woff2" as="font" type="font/woff2" crossorigin>
 <!-- ?v=N on the stylesheet and scripts: raise N (here and in sw.js) whenever
      any of them changes, so a browser never mixes old and new files. -->
-<link rel="stylesheet" href="../css/app.css?v=3">
+<link rel="stylesheet" href="../css/app.css?v=4">
 </head>
 <body>
 <a class="skip" href="#main">跳到内容 / Skip to content</a>
@@ -29,6 +29,11 @@
         <button type="button" class="hdr-tab" id="langbtn" data-act="lang" lang="zh-Hans">中文</button>
         <h1 id="apptitle">NJ driver test review</h1>
         <p id="appsub">Based on the 2026 New Jersey Driver Manual, Chinese edition</p>
+      </div>
+      <!-- who is studying, once a name has been chosen on the start screen -->
+      <div class="who" id="who" hidden>
+        <span class="who-name" id="who-name"></span>
+        <button type="button" class="who-switch" id="who-switch" data-act="switch">Switch</button>
       </div>
     </header>
 
@@ -64,24 +69,24 @@
 
 <noscript><p class="noscript">这个复习工具需要 JavaScript 才能运行。This review tool needs JavaScript to run.</p></noscript>
 
-<script src="../js/core.js?v=3"></script>
-<script src="../js/data/00-topics.js?v=3"></script>
-<script src="../js/data/01-lic.js?v=3"></script>
-<script src="../js/data/02-belt.js?v=3"></script>
-<script src="../js/data/03-ctrl.js?v=3"></script>
-<script src="../js/data/04-speed.js?v=3"></script>
-<script src="../js/data/05-row.js?v=3"></script>
-<script src="../js/data/06-stop.js?v=3"></script>
-<script src="../js/data/07-park.js?v=3"></script>
-<script src="../js/data/08-def.js?v=3"></script>
-<script src="../js/data/09-emg.js?v=3"></script>
-<script src="../js/data/10-alc.js?v=3"></script>
-<script src="../js/data/11-pts.js?v=3"></script>
-<script src="../js/data/12-share.js?v=3"></script>
-<script src="../js/data/13-sign.js?v=3"></script>
-<script src="../js/signs.js?v=3"></script>
-<script src="../js/engine.js?v=3"></script>
-<script src="../js/i18n.js?v=3"></script>
-<script src="../js/app.js?v=3"></script>
+<script src="../js/core.js?v=4"></script>
+<script src="../js/data/00-topics.js?v=4"></script>
+<script src="../js/data/01-lic.js?v=4"></script>
+<script src="../js/data/02-belt.js?v=4"></script>
+<script src="../js/data/03-ctrl.js?v=4"></script>
+<script src="../js/data/04-speed.js?v=4"></script>
+<script src="../js/data/05-row.js?v=4"></script>
+<script src="../js/data/06-stop.js?v=4"></script>
+<script src="../js/data/07-park.js?v=4"></script>
+<script src="../js/data/08-def.js?v=4"></script>
+<script src="../js/data/09-emg.js?v=4"></script>
+<script src="../js/data/10-alc.js?v=4"></script>
+<script src="../js/data/11-pts.js?v=4"></script>
+<script src="../js/data/12-share.js?v=4"></script>
+<script src="../js/data/13-sign.js?v=4"></script>
+<script src="../js/signs.js?v=4"></script>
+<script src="../js/engine.js?v=4"></script>
+<script src="../js/i18n.js?v=4"></script>
+<script src="../js/app.js?v=4"></script>
 </body>
 </html>

@@ -1,10 +1,14 @@
-/* The interface: two pages (Must know, Practice) drawn from the fact bank
- * and the practice engine. Progress is kept in this browser's localStorage. */
+/* The interface: a start screen that asks who is studying, then two pages
+ * (Must know, Practice) drawn from the fact bank and the practice engine.
+ * Progress is kept in this browser's localStorage, one record per name. */
 (function () {
   "use strict";
   var NJ = window.NJ;
   var E = NJ.engine;
-  var KEY = "njdt.v1";
+  var USERS = "njdt.users"; // the names used in this browser
+  var RECORD = "njdt.u."; // + a name's id: that name's progress
+  var LEGACY = "njdt.v1"; // where progress was kept before there were names
+  var WHO = "njdt.who"; // who is studying in this tab, until the tab is closed
   var rng = Math.random;
   var LETTERS = "ABCD";
 
@@ -18,8 +22,10 @@
   var ALT = doc.getAttribute("data-alt");
   var CARRY = "njdt.carry";
 
-  var state = load();
-  if (FIXED === "en" || FIXED === "zh") state.lang = FIXED;
+  var users = loadUsers();
+  var user = null; // who is studying; null while the start screen is showing
+  var state = null; // that person's progress
+  var langPicked = false; // the language was changed on the start screen
   var ui = { tab: "facts", mode: "home", filter: "all", query: "" };
 
   // Arriving from the same page in the other language: pick up what it handed over.
@@ -43,14 +49,129 @@
 
   /* ---------- storage ---------- */
 
-  function load() {
+  /* The names used in this browser. A name is only a label for a progress
+   * record: no password, nothing sent anywhere. */
+  function loadUsers() {
+    var u = null;
+    try {
+      u = JSON.parse(localStorage.getItem(USERS) || "null");
+    } catch (e) {
+      u = null;
+    }
+    if (!u || !Array.isArray(u.list)) u = { v: 1, list: [], lang: null };
+    u.list = u.list.filter(function (x) {
+      return x && /^[a-z0-9]+$/.test(x.id) && typeof x.name === "string" && x.name;
+    });
+    return u;
+  }
+
+  function saveUsers() {
+    try {
+      localStorage.setItem(USERS, JSON.stringify(users));
+    } catch (e) {
+      /* private mode or full storage: names last for this visit only */
+    }
+  }
+
+  /* A typed name, tidied: outer spaces off, inner runs of spaces to one, at
+   * most NAME_MAX characters (the box on the start screen stops there too). */
+  var NAME_MAX = 24;
+  function cleanName(raw) {
+    return Array.from(String(raw).replace(/\s+/g, " ").trim()).slice(0, NAME_MAX).join("");
+  }
+
+  /* Two spellings are the same name if they differ only in capitals or in
+   * full-width and half-width forms: "Sam", "sam" and "Ｓａｍ" share a record. */
+  function sameName(a, b) {
+    function fold(x) {
+      return (x.normalize ? x.normalize("NFKC") : x).toLowerCase();
+    }
+    return fold(a) === fold(b);
+  }
+
+  function findUser(name) {
+    return (
+      users.list.filter(function (u) {
+        return sameName(u.name, name);
+      })[0] || null
+    );
+  }
+
+  function userById(id) {
+    return (
+      users.list.filter(function (u) {
+        return u.id === id;
+      })[0] || null
+    );
+  }
+
+  function hasLegacy() {
+    try {
+      return !users.list.length && !!localStorage.getItem(LEGACY);
+    } catch (e) {
+      return false;
+    }
+  }
+
+  function addUser(name) {
+    var u = { id: "u" + Date.now().toString(36) + Math.floor(Math.random() * 1679616).toString(36), name: name, made: Date.now(), used: 0 };
+    // Progress saved before there were names goes to the first name entered.
+    if (hasLegacy()) {
+      try {
+        localStorage.setItem(RECORD + u.id, localStorage.getItem(LEGACY));
+        localStorage.removeItem(LEGACY);
+      } catch (e) {
+        /* it stays where it was */
+      }
+    }
+    users.list.push(u);
+    saveUsers();
+    return u;
+  }
+
+  /* Start studying as this name: load its progress and remember, for this tab,
+   * who is here. */
+  function enter(u) {
+    user = u;
+    var stored = load(RECORD + u.id);
+    state = stored || E.newState();
+    if (!stored && users.lang) state.lang = users.lang; // a new name starts in the language of the start screen
+    if (langPicked) state.lang = users.lang;
+    if (FIXED === "en" || FIXED === "zh") state.lang = FIXED;
+    langPicked = false;
+    u.used = Date.now();
+    saveUsers();
+    try {
+      sessionStorage.setItem(WHO, u.id);
+    } catch (e) {
+      /* the start screen will simply ask again after a reload */
+    }
+  }
+
+  /* Back to the start screen. Everything is already saved under the name. */
+  function leave() {
+    save();
+    user = null;
+    state = null;
+    try {
+      sessionStorage.removeItem(WHO);
+    } catch (e) {
+      /* nothing to forget */
+    }
+    ui.mode = "home";
+    ui.filter = "all";
+    ui.query = "";
+  }
+
+  /* The progress saved under a key, or null if there is none. */
+  function load(key) {
     var s = null;
     try {
-      s = JSON.parse(localStorage.getItem(KEY) || "null");
+      s = JSON.parse(localStorage.getItem(key) || "null");
     } catch (e) {
       s = null;
     }
-    if (!s || s.v !== 1 || typeof s.facts !== "object") return E.newState();
+    if (!s || s.v !== 1 || typeof s.facts !== "object") return null;
     var fresh = E.newState();
     Object.keys(fresh).forEach(function (k) {
       if (s[k] === undefined) s[k] = fresh[k];
@@ -67,8 +188,9 @@
   }
 
   function save() {
+    if (!user) return;
     try {
-      localStorage.setItem(KEY, JSON.stringify(state));
+      localStorage.setItem(RECORD + user.id, JSON.stringify(state));
     } catch (e) {
       /* private mode or full storage: the app still works for this visit */
     }
@@ -77,7 +199,8 @@
   /* ---------- text helpers ---------- */
 
   function lang() {
-    return state.lang === "en" ? "en" : "zh";
+    var l = FIXED || (state ? state.lang : users.lang);
+    return l === "en" ? "en" : "zh";
   }
   function other() {
     return lang() === "zh" ? "en" : "zh";
@@ -267,6 +390,69 @@
       '<div id="factlist" class="' + (state.mask ? "is-masked" : "") + '">' + factList() + "</div>" +
       footer()
     );
+  }
+
+  /* ---------- the start screen: who is studying ---------- */
+
+  function viewGate() {
+    var list = users.list.slice().sort(function (a, b) {
+      return (b.used || 0) - (a.used || 0);
+    });
+    var html =
+      '<section class="gate" aria-labelledby="gate-title">' +
+      '<h2 class="gate-title" id="gate-title" tabindex="-1">' + t(list.length ? "who.title" : "who.first") + "</h2>";
+    if (list.length) {
+      html +=
+        '<ul class="who-list">' +
+        list
+          .map(function (u) {
+            var st = E.stats(load(RECORD + u.id) || E.newState());
+            return (
+              '<li class="who-row">' +
+              '<button type="button" class="who-pick" data-act="who-pick" data-id="' + u.id + '">' +
+              '<span class="who-pick-name">' + esc(u.name) + "</span>" +
+              '<span class="who-pick-meta">' + t("topic.progress", { a: st.done, n: st.total }) + "</span></button>" +
+              '<button type="button" class="who-del" data-act="who-del" data-id="' + u.id + '" aria-label="' + esc(t("who.delete.aria", { name: u.name })) + '">' + t("who.delete") + "</button>" +
+              "</li>"
+            );
+          })
+          .join("") +
+        "</ul>";
+    }
+    html +=
+      '<form class="who-form" id="who-form" novalidate>' +
+      '<label class="who-label" for="who-input">' + t(list.length ? "who.new" : "who.name") + "</label>" +
+      '<div class="who-line">' +
+      '<input type="text" class="who-input" id="who-input" maxlength="' + NAME_MAX + '" autocomplete="off" autocapitalize="off" spellcheck="false" enterkeyhint="go" placeholder="' + t("who.placeholder") + '">' +
+      '<button type="submit" class="btn btn-primary" id="who-go">' + t("who.go") + "</button></div>" +
+      '<p class="who-error" id="who-error" role="alert" hidden>' + t("who.empty") + "</p>" +
+      "</form>" +
+      (hasLegacy() ? '<p class="gate-keep">' + t("who.legacy") + "</p>" : "") +
+      '<p class="gate-note">' + t("who.intro") + "</p>" +
+      "</section>" +
+      footer();
+    return html;
+  }
+
+  /* The plate under the title sign: who is studying, and a way to change that. */
+  function drawWho() {
+    var plate = document.getElementById("who");
+    if (!plate) return;
+    plate.hidden = !user;
+    if (!user) return;
+    var label = document.getElementById("who-name");
+    label.textContent = t("who.now", { name: user.name });
+    label.title = label.textContent; // a long name is cut short on the plate
+    var sw = document.getElementById("who-switch");
+    sw.textContent = t("who.switch");
+    sw.setAttribute("aria-label", t("who.switch.aria"));
+  }
+
+  /* Begin as this name, on whichever page the address asks for. */
+  function begin(u) {
+    enter(u);
+    route();
+    main.focus({ preventScroll: true });
   }
 
   function footer() {
@@ -536,22 +722,26 @@
     });
 
     drawToc();
+    drawWho();
+    document.body.classList.toggle("is-gate", !user);
 
     var view;
-    if (ui.tab === "facts") view = viewFacts();
+    if (!user) view = viewGate();
+    else if (ui.tab === "facts") view = viewFacts();
     else if (ui.mode === "quiz" && state.current) view = viewQuiz();
     else if (ui.mode === "result" && state.review) view = viewResult();
     else {
       ui.mode = "home";
       view = viewPractice();
     }
-    document.body.classList.toggle("is-quiz", ui.tab === "practice" && ui.mode === "quiz");
+    document.body.classList.toggle("is-quiz", !!user && ui.tab === "practice" && ui.mode === "quiz");
     main.innerHTML = view;
 
     document.getElementById("about-title").textContent = t("about.title");
     document.getElementById("about-body").innerHTML =
       "<p>" + t("about.src") + "</p><p>" + t("about.signs") + "</p><p>" + t("about.law") + "</p><p>" + t("about.store") + "</p>";
     document.getElementById("about-reset").textContent = t("about.reset");
+    document.getElementById("about-reset").hidden = !user;
     document.getElementById("about-close").textContent = t("about.close");
 
     save();
@@ -594,6 +784,10 @@
     var toc = document.getElementById("toc");
     if (!toc) return;
     toc.setAttribute("aria-label", t("toc.title"));
+    if (!state) {
+      toc.innerHTML = "";
+      return;
+    }
     toc.innerHTML =
       '<h2 class="toc-title">' + t("toc.title") + '</h2><ol class="toc-list">' +
       NJ.topics
@@ -831,9 +1025,40 @@
         location.href = ALT + location.hash;
         return;
       }
-      state.lang = other();
+      var to = other();
+      users.lang = to;
+      saveUsers();
+      if (state) state.lang = to;
+      else langPicked = true;
       render(true);
       holdPlace(at);
+    },
+    "who-pick": function (el) {
+      var u = userById(el.getAttribute("data-id"));
+      if (u) begin(u);
+    },
+    "who-del": function (el) {
+      var u = userById(el.getAttribute("data-id"));
+      if (!u) return;
+      ask(t("who.delete.confirm", { name: u.name }), t("who.delete"), function () {
+        users.list = users.list.filter(function (x) {
+          return x.id !== u.id;
+        });
+        saveUsers();
+        try {
+          localStorage.removeItem(RECORD + u.id);
+        } catch (e) {
+          /* nothing was saved */
+        }
+        render();
+        toast(t("who.deleted", { name: u.name }));
+      });
+    },
+    switch: function () {
+      leave();
+      render();
+      var title = document.getElementById("gate-title");
+      if (title) title.focus({ preventScroll: true });
     },
     fact: function (el) {
       var li = el.closest(".fact");
@@ -886,7 +1111,7 @@
       else d.removeAttribute("open");
     },
     reset: function () {
-      ask(t("about.reset.confirm"), t("about.reset"), function () {
+      ask(t("about.reset.confirm", { name: user.name }), t("about.reset"), function () {
         var keep = state.lang;
         state = E.newState();
         state.lang = keep;
@@ -970,7 +1195,28 @@
     }
   });
 
+  // The start screen's form: a name that is already here continues its record,
+  // any other name starts a new one.
+  document.addEventListener("submit", function (ev) {
+    if (ev.target.id !== "who-form") return;
+    ev.preventDefault();
+    var box = document.getElementById("who-input");
+    var name = cleanName(box.value);
+    if (!name) {
+      document.getElementById("who-error").hidden = false;
+      box.setAttribute("aria-invalid", "true");
+      box.focus();
+      return;
+    }
+    begin(findUser(name) || addUser(name));
+  });
+
   document.addEventListener("input", function (ev) {
+    if (ev.target.id === "who-input") {
+      document.getElementById("who-error").hidden = true;
+      ev.target.removeAttribute("aria-invalid");
+      return;
+    }
     if (ev.target.id !== "search") return;
     ui.query = ev.target.value;
     clearTimeout(searchTimer);
@@ -984,6 +1230,7 @@
   document.addEventListener("keydown", function (ev) {
     if (ev.metaKey || ev.ctrlKey || ev.altKey || ev.isComposing) return;
     if (document.querySelector("dialog[open]")) return;
+    if (!user) return;
     var el = ev.target;
     var tag = el && el.tagName;
     var typing = tag === "INPUT" || tag === "SELECT" || tag === "TEXTAREA";
@@ -1031,10 +1278,25 @@
     spySoon();
   });
 
-  if (state.current && location.hash === "#practice") ui.tab = "practice";
-  route();
+  // Whoever was studying in this tab carries on (a reload, or the other
+  // language's address). A new tab or a new visit asks again, so that someone
+  // else on the same device does not continue under the wrong name.
+  var here = null;
+  try {
+    here = userById(sessionStorage.getItem(WHO));
+  } catch (e) {
+    here = null;
+  }
+  if (here) enter(here);
 
-  if (carried) {
+  if (state && state.current && location.hash === "#practice") ui.tab = "practice";
+  route();
+  if (!user && !users.list.length && window.matchMedia && window.matchMedia("(any-pointer: fine)").matches) {
+    var first = document.getElementById("who-input");
+    if (first) first.focus({ preventScroll: true });
+  }
+
+  if (carried && user) {
     if (ui.tab === "practice" && carried.mode === "quiz" && state.current) {
       ui.mode = "quiz";
       render();

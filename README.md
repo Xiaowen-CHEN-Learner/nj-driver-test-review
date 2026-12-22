@@ -45,12 +45,32 @@ is built from what you got wrong:
   Right answers are spaced out and re-checked; a missed point is mastered after three right in a
   row. Every set keeps room for new material.
 
-题目都由要点库生成（342 条要点，约 2,300 种不同的问法），不联网、不调用 AI。进度只保存在你这台
-设备的浏览器里。可以「添加到主屏幕」，打开过一次后离线也能用。
+题目都由要点库生成（342 条要点，约 2,300 种不同的问法），不联网、不调用 AI。进度按名字分开，只
+保存在你这台设备的浏览器里。可以「添加到主屏幕」，打开过一次后离线也能用。
 
 Questions are generated from the fact bank (342 points, about 2,300 distinct forms); nothing is
-sent anywhere and no AI service is called. Progress stays in your browser on your device. You can
+sent anywhere and no AI service is called. Progress is kept per name, in your browser on your device. You can
 add it to your home screen; after one visit it also works offline.
+
+## 名字 / Names
+
+打开时先问「谁在复习？」。每个名字各有一份进度，所以几个人共用同一台设备、同一个浏览器时不会
+互相覆盖。同一个标签页里刷新不会再问；新开一个标签页或下次再来，会再问一次，点一下自己的名字
+就继续。标题牌下面写着现在是谁，旁边的「换人」可以换名字。同一个名字换大小写、多打空格，或者
+用全角字母，都算同一个人。
+
+名字不是账号：没有密码，进度只保存在这台设备的这个浏览器里，不会同步到别的设备。加入名字之前
+已有的进度，会归到输入的第一个名字下。
+
+On opening, the app asks who is studying. Each name has its own progress record, so several
+people sharing one device and browser do not overwrite each other. A reload in the same tab does
+not ask again; a new tab or a later visit does, and one tap on your name carries on. The plate
+under the title sign shows who is studying, with a Switch button beside it. The same name typed
+with other capitals, extra spaces or full-width letters is the same person.
+
+A name is not an account: there is no password, and progress stays in this browser on this
+device; it is not synced anywhere. Progress from before names existed goes to the first name
+entered.
 
 ## 在电脑上用 / On a laptop
 
@@ -111,6 +131,7 @@ URL=http://localhost:8765/nj-driver-test-review/
 python3 tests/browser_check.py $URL    # 手机尺寸，触屏 · phone size, touch (needs Playwright + Chrome)
 python3 tests/laptop_check.py $URL     # 电脑：鼠标和键盘 · laptop: mouse and keyboard
 python3 tests/lang_check.py $URL       # /EN/ 和 /CN/ 两个地址 · the /EN/ and /CN/ addresses
+python3 tests/users_check.py $URL      # 名字与各自的进度 · names and their separate progress
 ```
 
 改了 `index.html` 之后运行 `node tools/lang-pages.mjs`，重新生成 `EN/` 和 `CN/` 两个页面。  

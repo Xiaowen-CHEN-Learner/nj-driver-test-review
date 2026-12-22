@@ -15,14 +15,12 @@ import sys
 
 from playwright.sync_api import sync_playwright
 
+from common import sign_in, state
+
 url = sys.argv[1] if len(sys.argv) > 1 else "http://localhost:8765/"
 out = sys.argv[2] if len(sys.argv) > 2 else "/tmp/shots"
 errors = []
 TOPICS = ["lic", "belt", "ctrl", "speed", "row", "stop", "park", "def", "emg", "alc", "pts", "share", "sign"]
-
-
-def state(page):
-    return json.loads(page.evaluate("localStorage.getItem('njdt.v1')"))
 
 
 def open_app(browser, width, height, touch=False):
@@ -31,6 +29,7 @@ def open_app(browser, width, height, touch=False):
     page.on("console", lambda m: errors.append(f"[{width}] {m.text}") if m.type == "error" else None)
     page.on("pageerror", lambda e: errors.append(f"[{width}] uncaught: {e}"))
     page.goto(url)
+    sign_in(page)
     page.wait_for_selector(".topic")
     page.evaluate("document.fonts.ready")
     return page
@@ -379,6 +378,7 @@ with sync_playwright() as p:
     assert seen == set(TOPICS), f"pane: scrolling passed through {len(seen)} of 13 topics"
 
     # a topic button taking focus does not move the page
+    settle(page, "Math.round(scrollY)")  # let the last turn of the wheel finish first
     focus_keeps_page(page, ".chip[aria-current]", "pane: topic button")
 
     # keyboard: a focused topic button and Enter
