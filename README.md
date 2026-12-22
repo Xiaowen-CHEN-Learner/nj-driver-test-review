@@ -59,8 +59,9 @@ add it to your home screen; after one visit it also works offline.
 就继续。标题牌下面写着现在是谁，旁边的「换人」可以换名字。同一个名字换大小写、多打空格，或者
 用全角字母，都算同一个人。
 
-名字不是账号：没有密码，进度只保存在这台设备的这个浏览器里，不会同步到别的设备。加入名字之前
-已有的进度，会归到输入的第一个名字下。
+名字不是账号，没有密码。在这个网址（GitHub Pages）上，进度只保存在这台设备的这个浏览器里，不会
+同步到别的设备：这是一个纯静态网站，没有可以存放进度的服务器。加入名字之前已有的进度，会归到
+输入的第一个名字下。
 
 On opening, the app asks who is studying. Each name has its own progress record, so several
 people sharing one device and browser do not overwrite each other. A reload in the same tab does
@@ -68,9 +69,43 @@ not ask again; a new tab or a later visit does, and one tap on your name carries
 under the title sign shows who is studying, with a Switch button beside it. The same name typed
 with other capitals, extra spaces or full-width letters is the same person.
 
-A name is not an account: there is no password, and progress stays in this browser on this
-device; it is not synced anywhere. Progress from before names existed goes to the first name
-entered.
+A name is not an account and has no password. At this address (GitHub Pages), progress stays
+in this browser on this device and is not synced anywhere: this is a purely static site, with no
+server to keep progress on. Progress from before names existed goes to the first name entered.
+
+## 同一个名字，每台设备同一份进度 / One name, the same progress on every device
+
+同一套页面如果在 Claude 里打开（作为保存在 Claude 里的页面），Claude 会给每个登录的人一块只有
+自己看得到的存储空间。这时每个名字的进度除了留在浏览器里，还会保存到你的 Claude 账号：
+
+- 在另一台设备、另一个浏览器里用 Claude 打开同一个页面，开始页会列出账号里已有的名字；选它
+  （或者照样输入它），就是同一份进度，一组做到一半也能接着做。
+- 两台设备同时开着时，一边答题，另一边过几秒自动跟上。
+- 两台设备各自离线学了一段，再连上时会合并：两边做完的组都保留，每条要点取答得更多的那份
+  记录（一样多时取较弱的结果，好让它再考一次）；两边各有一组没做完时，后用的那组继续，另一组
+  按「提前结束」记下。答过的题不会丢。
+- 「清除进度」和「删除名字」对所有设备生效，确认框里会写明。
+- 标题牌下面的名字旁有一行小字，说明这份进度是否已保存到账号。连不上时照常学习，连上后自动
+  补存。
+- 界面语言、「遮住答案」和上一组的成绩页属于各台设备自己，不同步。
+
+When the same pages are opened inside Claude (as a page saved there), Claude gives each
+signed-in person a store that only they can read. Each name's progress is then saved with your
+Claude account as well as in the browser:
+
+- Open the page in Claude on another device or browser and the start screen lists the names
+  already saved with the account; pick one (or type it as before) and it has the same progress,
+  including a set that is half done.
+- With two devices open at once, answers given on one show up on the other a few seconds later.
+- If two devices were each used without a connection, they are merged when they meet again: the
+  finished sets of both are kept, each point takes the record that was answered more often (the
+  weaker result if both were answered as often, so that it is asked again), and of two unfinished
+  sets the one used last carries on while the other is filed as left early. No answer is lost.
+- Clearing progress and deleting a name apply to every device; the confirmation says so.
+- A small line under the name on the title plate says whether this progress is saved with the
+  account. Without a connection study goes on, and what was done is saved once it is back.
+- The interface language, the hide-answers switch and the results page of the last set belong to
+  each device and are not synced.
 
 ## 在电脑上用 / On a laptop
 
@@ -109,6 +144,8 @@ New Jersey law are the authority.
 | `js/data/*.js` | 要点库，每章一个文件 · the fact bank, one file per topic |
 | `js/engine.js` | 出题、判分、安排下一组 · builds questions, grades, plans the next set |
 | `js/signs.js` | 标志图（SVG）· road-sign drawings |
+| `js/merge.js` | 两份进度怎样合成一份，哪一份更新（不含页面和网络）· how two copies of a record come together and which is newer (no page, no network) |
+| `js/sync.js` | 在 Claude 里把进度保存到账号 · saves progress with the account when run inside Claude |
 | `js/app.js`, `js/i18n.js`, `css/app.css` | 界面 · the interface |
 | `EN/`, `CN/` | 两个固定语言的地址，由 `index.html` 生成 · the two fixed-language addresses, made from `index.html` |
 | `404.html` | 把 `/en`、`/cn` 之类的拼法转到上面两个地址 · sends `/en`, `/cn` and the like on to those two |
@@ -125,6 +162,7 @@ in `[[…]]` and highlight-only values in `{{…}}`.
 node tests/validate.mjs     # 要点库结构检查 · structure of the fact bank
 node tests/simulate.mjs     # 模拟学习者跑出题引擎 · simulated learners through the engine
 node tests/files.mjs        # 页面、离线清单与文件是否一致 · page, offline list and files agree
+node tests/merge.mjs        # 多台设备的进度合并与保存规则（约一分半钟）· merging and saving across devices (about 90 s)
 
 python3 tests/pages_server.py 8765 &   # 像 GitHub Pages 那样提供本项目 · serves the project the way GitHub Pages does
 URL=http://localhost:8765/nj-driver-test-review/
@@ -132,6 +170,7 @@ python3 tests/browser_check.py $URL    # 手机尺寸，触屏 · phone size, to
 python3 tests/laptop_check.py $URL     # 电脑：鼠标和键盘 · laptop: mouse and keyboard
 python3 tests/lang_check.py $URL       # /EN/ 和 /CN/ 两个地址 · the /EN/ and /CN/ addresses
 python3 tests/users_check.py $URL      # 名字与各自的进度 · names and their separate progress
+python3 tests/sync_check.py $URL       # 多台设备同一份进度，用 tests/claude_stand_in.py 代替 Claude · the same progress on several devices, with tests/claude_stand_in.py standing in for Claude
 ```
 
 改了 `index.html` 之后运行 `node tools/lang-pages.mjs`，重新生成 `EN/` 和 `CN/` 两个页面。  

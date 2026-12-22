@@ -204,15 +204,60 @@ button {
   box-shadow: inset 0 0 0 2px #fff, inset 0 0 0 3.5px #000;
 }
 
-.who-name {
+.who-text {
   flex: 1;
   min-width: 0;
+}
+
+.who-name,
+.who-sync {
+  display: block;
   overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.who-name {
   font-size: 15px;
   font-weight: 700;
   line-height: 1.3;
-  text-overflow: ellipsis;
-  white-space: nowrap;
+}
+
+/* inside Claude: whether this progress is saved with the account. The mark in
+ * front says it too, by shape as well as colour: a filled dot once it is
+ * saved, a ring while it is not yet. */
+.who-sync {
+  font-size: 12.5px;
+  line-height: 1.25;
+  color: var(--ink-2);
+}
+
+/* two lines of text: a little less air above and below */
+.who.has-sync {
+  padding-top: 5px;
+  padding-bottom: 5px;
+}
+
+.who-sync::before {
+  content: "";
+  display: inline-block;
+  width: 7px;
+  height: 7px;
+  margin-right: 5px;
+  border: 1.5px solid var(--ink-2);
+  border-radius: 50%;
+  vertical-align: 0.5px;
+}
+
+.who-sync.is-sync::before {
+  background: var(--green);
+  border-color: var(--green);
+}
+
+.who-sync.is-late::before,
+.who-sync.is-stop::before {
+  border-color: #000;
+  background: var(--yellow);
 }
 
 .who-switch {
@@ -329,9 +374,19 @@ body.is-gate main {
   margin-top: 20px;
 }
 
-.who-list + .who-form {
+.gate.has-names .who-form {
   padding-top: 18px;
   border-top: 1px solid var(--rule);
+}
+
+/* the progress saved with the account is still on its way */
+.gate-sync {
+  margin-top: 14px;
+  padding: 8px 12px;
+  background: var(--concrete);
+  border-left: 4px solid var(--ink-2);
+  font-size: 14.5px;
+  line-height: 1.55;
 }
 
 .who-label {
@@ -2224,6 +2279,16 @@ body.is-quiz .tabbar {
     padding: 10px 0;
   }
 
+  /* with its second line the plate must not make the column taller than the window */
+  .who.has-sync {
+    padding-top: 3px;
+    padding-bottom: 3px;
+  }
+
+  .who.has-sync .who-switch {
+    min-height: 32px;
+  }
+
   .hdr-sign {
     padding: 10px 14px 9px;
   }
@@ -2256,7 +2321,8 @@ body.is-quiz .tabbar {
     padding: 4px 6px 4px 12px;
   }
 
-  .who-switch {
+  .who-switch,
+  .who.has-sync .who-switch {
     min-height: 30px;
   }
 

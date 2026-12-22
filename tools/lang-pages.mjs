@@ -72,7 +72,7 @@ export function langPage(html, lang, text) {
   );
 
   // shared files are one folder up
-  swap(/(href|src)="(css|js|icons|fonts)\//, '$1="../$2/', 23);
+  swap(/(href|src)="(css|js|icons|fonts)\//, '$1="../$2/', 25);
   swap('href="manifest.webmanifest"', 'href="../manifest.webmanifest"');
 
   // words visible before the scripts run

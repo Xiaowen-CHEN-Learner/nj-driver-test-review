@@ -5,7 +5,7 @@
 // Raise V together with the ?v= numbers in index.html whenever the stylesheet
 // or a script changes. A new number makes browsers fetch the new files as a
 // set, and replaces the saved copy below.
-const V = "4";
+const V = "5";
 const CACHE = "njdt-" + V;
 
 const VERSIONED = [
@@ -27,6 +27,8 @@ const VERSIONED = [
   "js/data/13-sign.js",
   "js/signs.js",
   "js/engine.js",
+  "js/merge.js",
+  "js/sync.js",
   "js/i18n.js",
   "js/app.js"
 ];

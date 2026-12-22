@@ -18,6 +18,7 @@
   var SET_SIZE = 10;
   var GAP = [1, 2, 4, 8];
   E.SET_SIZE = SET_SIZE;
+  E.GAP = GAP;
 
   /* ---------- small helpers ---------- */
 
@@ -64,6 +65,7 @@
       scope: "all", // "all" or a topic id
       mask: false, // hide answers on the Must-know page
       done: 0, // number of the last finished set
+      at: 0, // when study under this name last changed anything (ms)
       facts: {}, // fid -> record
       history: [], // finished sets
       current: null, // the set in progress
@@ -246,6 +248,101 @@
     return q;
   };
 
+  /* A built question cut down to the choices that were made for it: which
+   * fact, in which form, with which options in which order. Small enough to
+   * keep outside the browser, and holding none of the question's wording. */
+  var ROLES = ["redo", "near", "review", "new", "more"];
+  E.note = function (q) {
+    return {
+      fid: q.fid,
+      kind: q.kind,
+      role: q.role,
+      keys: q.opts.map(function (o) {
+        return o.key;
+      }),
+      shown: q.shown
+    };
+  };
+
+  /* The question such a note stands for, with every word taken from the fact
+   * bank – or null if the note does not describe a question this fact can
+   * have. Nothing the note itself says ends up on the page. */
+  E.remake = function (note) {
+    if (!note || typeof note !== "object" || typeof note.fid !== "string") return null;
+    var fact = Object.prototype.hasOwnProperty.call(NJ.byId, note.fid) ? NJ.byId[note.fid] : null;
+    if (!fact || E.kinds(fact).indexOf(note.kind) < 0 || ROLES.indexOf(note.role) < 0) return null;
+    var keys = note.keys;
+    if (!Array.isArray(keys) || keys.length < 2 || keys.length > 4) return null;
+    var seen = Object.create(null);
+    for (var i = 0; i < keys.length; i++) {
+      if (typeof keys[i] !== "string" || seen[keys[i]]) return null;
+      seen[keys[i]] = true;
+    }
+    var g = group(fact);
+    var q = { fid: fact.id, kind: note.kind, stem: null, stmt: null, sign: fact.sign, opts: [], shown: null };
+    var pool;
+    var fine = true;
+
+    if (note.kind === "ask" || note.kind === "cloze") {
+      if (!seen[fact.a.zh]) return null;
+      if (note.kind === "ask") q.stem = fact.q || g.ask;
+      else q.stmt = { zh: fact.zh, en: fact.en };
+      pool = E.pool(fact);
+      q.opts = keys.map(function (k) {
+        if (k === fact.a.zh) return { zh: fact.a.zh, en: fact.a.en, ok: true, key: fact.a.zh };
+        var v = pool.filter(function (x) {
+          return x.zh === k;
+        })[0];
+        if (!v) fine = false;
+        return v ? { zh: v.zh, en: v.en, ok: false, key: v.zh } : null;
+      });
+    } else if (note.kind === "tf") {
+      if (keys.length !== 2 || keys[0] !== "T" || keys[1] !== "F" || typeof note.shown !== "string") return null;
+      var shown =
+        note.shown === fact.a.zh
+          ? fact.a
+          : E.pool(fact).filter(function (x) {
+              return x.zh === note.shown;
+            })[0];
+      if (!shown) return null;
+      var truth = shown === fact.a;
+      q.shown = shown.zh;
+      q.stmt = { zh: fill(fact.zh, shown.zh), en: fill(fact.en, shown.en) };
+      q.opts = [
+        { zh: "对", en: "True", ok: truth, key: "T" },
+        { zh: "错", en: "False", ok: !truth, key: "F" }
+      ];
+    } else {
+      // rev
+      if (!seen[fact.id]) return null;
+      q.stem = {
+        zh: g.rev.zh.replace("{v}", fact.a.zh),
+        en: g.rev.en.replace("{v}", fact.a.en)
+      };
+      q.sign = null;
+      var others = rivals(fact);
+      var labels = Object.create(null);
+      q.opts = keys.map(function (k) {
+        var o =
+          k === fact.id
+            ? fact
+            : others.filter(function (x) {
+                return x.id === k;
+              })[0];
+        if (!o || labels[o.s.zh]) {
+          fine = false;
+          return null;
+        }
+        labels[o.s.zh] = true;
+        return { zh: o.s.zh, en: o.s.en, ok: o.id === fact.id, key: o.id, sign: g.revImg ? o.sign : null };
+      });
+    }
+    if (!fine) return null;
+    q.role = note.role;
+    return q;
+  };
+  E.ROLES = ROLES;
+
   /* Pick a form for this asking. A fact being re-tested never comes back in
    * the form it was last asked in, as long as it has another. */
   function chooseKind(fact, r, role, rng) {
@@ -419,6 +516,45 @@
 
   /* ---------- running a set ---------- */
 
+  /* A short, fixed fingerprint of a text (53 bits). */
+  E.hash = function (str) {
+    var h1 = 0xdeadbeef;
+    var h2 = 0x41c6ce57;
+    for (var i = 0, ch; i < str.length; i++) {
+      ch = str.charCodeAt(i);
+      h1 = Math.imul(h1 ^ ch, 2654435761);
+      h2 = Math.imul(h2 ^ ch, 1597334677);
+    }
+    h1 = Math.imul(h1 ^ (h1 >>> 16), 2246822507) ^ Math.imul(h2 ^ (h2 >>> 13), 3266489909);
+    h2 = Math.imul(h2 ^ (h2 >>> 16), 2246822507) ^ Math.imul(h1 ^ (h1 >>> 13), 3266489909);
+    return (h2 >>> 0).toString(36) + "." + (h1 >>> 0).toString(36);
+  };
+
+  /* What names a set wherever its record goes: its questions and the moment
+   * it was drawn. Two copies of a record can then tell "the same set" from
+   * "another set with the same number". */
+  E.setId = function (qs, now) {
+    return "s" + E.hash(JSON.stringify(qs.map(E.note)) + "|" + (now || 0)).replace(".", "");
+  };
+
+  /* A set as it is filed once it is over. */
+  E.entry = function (c, now) {
+    return {
+      n: c.n,
+      at: now,
+      scope: c.scope,
+      score: c.ans.filter(function (a) {
+        return a.ok;
+      }).length,
+      total: c.ans.length,
+      partial: c.ans.length < c.qs.length,
+      items: c.ans.map(function (a) {
+        return { fid: a.fid, kind: a.kind, ok: a.ok };
+      }),
+      id: c.id || E.setId(c.qs, 0)
+    };
+  };
+
   E.ensurePlan = function (state, rng) {
     var p = state.plan;
     if (!p || p.n !== state.done + 1 || p.scope !== state.scope || !p.items.length) {
@@ -427,7 +563,8 @@
     return state.plan;
   };
 
-  E.start = function (state, rng) {
+  E.start = function (state, rng, now) {
+    now = now || Date.now();
     var plan = E.ensurePlan(state, rng);
     var qs = [];
     plan.items.forEach(function (it) {
@@ -439,14 +576,16 @@
       q.role = it.role;
       qs.push(q);
     });
-    state.current = { n: plan.n, scope: plan.scope, qs: qs, i: 0, ans: [] };
+    state.current = { n: plan.n, scope: plan.scope, qs: qs, i: 0, ans: [], id: E.setId(qs, now), at: now };
+    state.at = now;
     state.plan = null;
     return state.current;
   };
 
   /* Grade the current question. Returns { ok, right: index of the right option }. */
-  E.answer = function (state, optIndex) {
+  E.answer = function (state, optIndex, now) {
     var c = state.current;
+    c.at = state.at = now || Date.now();
     var q = c.qs[c.i];
     var opt = q.opts[optIndex];
     var right = -1;
@@ -484,29 +623,21 @@
     return { ok: ok, right: right };
   };
 
-  E.next = function (state) {
+  E.next = function (state, now) {
+    state.current.at = state.at = now || Date.now();
     state.current.i++;
     return state.current.i < state.current.qs.length;
   };
 
   E.finish = function (state, rng, now) {
+    now = now || Date.now();
     var c = state.current;
-    var score = c.ans.filter(function (a) {
-      return a.ok;
-    }).length;
-    state.history.push({
-      n: c.n,
-      at: now || Date.now(),
-      scope: c.scope,
-      score: score,
-      total: c.ans.length,
-      partial: c.ans.length < c.qs.length,
-      items: c.ans.map(function (a) {
-        return { fid: a.fid, kind: a.kind, ok: a.ok };
-      })
-    });
+    var filed = E.entry(c, now);
+    var score = filed.score;
+    state.history.push(filed);
     if (state.history.length > 60) state.history.shift();
     state.done = c.n;
+    state.at = now;
     state.review = c;
     state.current = null;
     state.plan = E.plan(state, state.scope, rng);
@@ -522,6 +653,7 @@
       state.review = null;
     } else {
       state.current = null;
+      state.at = now || Date.now();
     }
   };
 })(typeof window !== "undefined" ? window : globalThis);

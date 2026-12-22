@@ -60,6 +60,17 @@ const app = read("js/app.js");
 const used = new Set([...app.matchAll(/\bt\("([a-z0-9.-]+)"/gi)].map((m) => m[1]).filter((k) => !k.endsWith(".")));
 for (const k of used) if (!zh.includes(k)) bad(`js/app.js asks for text "${k}", which is not defined`);
 
+// texts asked for by a name put together at run time: one per state of saving
+// with an account, and one per place progress can be kept
+const composed = ["wait", "late", "sync", "busy", "stop", "none"].flatMap((st) => ["sync." + st, "sync." + st + ".tip"]);
+for (const base of ["who.intro", "about.store"]) composed.push(base, base + ".sync", base + ".wait");
+for (const base of ["who.delete.confirm", "about.reset.confirm"]) composed.push(base, base + ".sync");
+for (const k of composed) if (!zh.includes(k)) bad(`js/app.js can ask for text "${k}", which is not defined`);
+
+// the scripts depend on each other in this order
+const order = ["js/core.js", "js/engine.js", "js/merge.js", "js/sync.js", "js/i18n.js", "js/app.js"].map((f) => assets.findIndex((a) => a.file === f));
+if (order.includes(-1) || order.some((n, i) => i && n < order[i - 1])) bad("index.html: core, engine, merge, sync, i18n and app must load in that order");
+
 console.log(`${assets.length} stylesheet and script addresses at ?v=${pageV}; ${sw.FILES.length} files kept for offline use; ${zh.length} interface texts in each language, ${used.size} of them referenced by name`);
 if (problems.length) {
   console.error(`\nPROBLEMS (${problems.length}):\n  ` + problems.join("\n  "));

@@ -1,10 +1,14 @@
 /* The interface: a start screen that asks who is studying, then two pages
  * (Must know, Practice) drawn from the fact bank and the practice engine.
- * Progress is kept in this browser's localStorage, one record per name. */
+ * Progress is kept in this browser's localStorage, one record per name – and,
+ * where the page runs inside Claude, with the person's Claude account as
+ * well, so that a name has the same progress on every device (js/sync.js). */
 (function () {
   "use strict";
   var NJ = window.NJ;
   var E = NJ.engine;
+  var M = NJ.merge;
+  var Sync = NJ.sync;
   var USERS = "njdt.users"; // the names used in this browser
   var RECORD = "njdt.u."; // + a name's id: that name's progress
   var LEGACY = "njdt.v1"; // where progress was kept before there were names
@@ -25,6 +29,8 @@
   var users = loadUsers();
   var user = null; // who is studying; null while the start screen is showing
   var state = null; // that person's progress
+  var meta = null; // which copy saved with the account that progress was last in step with (js/merge.js)
+  var shown = false; // the page for whoever is studying has been drawn
   var langPicked = false; // the language was changed on the start screen
   var ui = { tab: "facts", mode: "home", filter: "all", query: "" };
 
@@ -50,7 +56,7 @@
   /* ---------- storage ---------- */
 
   /* The names used in this browser. A name is only a label for a progress
-   * record: no password, nothing sent anywhere. */
+   * record: there is no password. */
   function loadUsers() {
     var u = null;
     try {
@@ -75,18 +81,13 @@
 
   /* A typed name, tidied: outer spaces off, inner runs of spaces to one, at
    * most NAME_MAX characters (the box on the start screen stops there too). */
-  var NAME_MAX = 24;
-  function cleanName(raw) {
-    return Array.from(String(raw).replace(/\s+/g, " ").trim()).slice(0, NAME_MAX).join("");
-  }
+  var NAME_MAX = M.NAME_MAX;
+  var cleanName = M.clean;
 
   /* Two spellings are the same name if they differ only in capitals or in
    * full-width and half-width forms: "Sam", "sam" and "Ｓａｍ" share a record. */
   function sameName(a, b) {
-    function fold(x) {
-      return (x.normalize ? x.normalize("NFKC") : x).toLowerCase();
-    }
-    return fold(a) === fold(b);
+    return M.fold(a) === M.fold(b);
   }
 
   function findUser(name) {
@@ -103,6 +104,28 @@
         return u.id === id;
       })[0] || null
     );
+  }
+
+  /* A name's key is the same for every spelling of it, and is where its
+   * progress is saved with the account. */
+  function userByKey(key) {
+    return (
+      users.list.filter(function (u) {
+        return M.key(u.name) === key;
+      })[0] || null
+    );
+  }
+
+  function removeUser(u) {
+    users.list = users.list.filter(function (x) {
+      return x.id !== u.id;
+    });
+    saveUsers();
+    try {
+      localStorage.removeItem(RECORD + u.id);
+    } catch (e) {
+      /* nothing was saved */
+    }
   }
 
   function hasLegacy() {
@@ -133,8 +156,10 @@
    * who is here. */
   function enter(u) {
     user = u;
-    var stored = load(RECORD + u.id);
-    state = stored || E.newState();
+    var stored = loadRecord(RECORD + u.id);
+    state = stored ? stored.state : E.newState();
+    meta = stored ? stored.meta : null;
+    shown = false;
     if (!stored && users.lang) state.lang = users.lang; // a new name starts in the language of the start screen
     if (langPicked) state.lang = users.lang;
     if (FIXED === "en" || FIXED === "zh") state.lang = FIXED;
@@ -146,13 +171,19 @@
     } catch (e) {
       /* the start screen will simply ask again after a reload */
     }
+    // If this name's progress saved with the account is already here, take it
+    // up now, before anything is drawn.
+    Sync.now();
   }
 
   /* Back to the start screen. Everything is already saved under the name. */
   function leave() {
     save();
+    Sync.now(); // what has not been saved with the account yet goes now
     user = null;
     state = null;
+    meta = null;
+    shown = false;
     try {
       sessionStorage.removeItem(WHO);
     } catch (e) {
@@ -163,15 +194,20 @@
     ui.query = "";
   }
 
-  /* The progress saved under a key, or null if there is none. */
-  function load(key) {
+  /* What is stored under a key: { state, meta }, or null if there is nothing.
+   * meta belongs to progress that is also saved with an account. It is kept
+   * in the same stored record as the progress, so the two cannot come apart. */
+  function loadRecord(key) {
     var s = null;
     try {
       s = JSON.parse(localStorage.getItem(key) || "null");
     } catch (e) {
       s = null;
     }
-    if (!s || s.v !== 1 || typeof s.facts !== "object") return null;
+    if (!s || s.v !== 1 || !s.facts || typeof s.facts !== "object" || Array.isArray(s.facts)) return null;
+    var m = M.meta(s._sync);
+    delete s._sync;
+    if (!Array.isArray(s.history)) s.history = [];
     var fresh = E.newState();
     Object.keys(fresh).forEach(function (k) {
       if (s[k] === undefined) s[k] = fresh[k];
@@ -184,16 +220,36 @@
     if (s.review && !(s.review.qs || []).every(known)) s.review = null;
     if (s.plan && !(s.plan.items || []).every(known)) s.plan = null;
     if (s.scope !== "all" && !NJ.topics.some(function (t) { return t.id === s.scope; })) s.scope = "all";
-    return s;
+    return { state: s, meta: m };
+  }
+
+  /* The progress saved under a key, or null if there is none. */
+  function load(key) {
+    var r = loadRecord(key);
+    return r ? r.state : null;
+  }
+
+  function store(id, st, m) {
+    try {
+      var o = st;
+      if (m) {
+        o = {};
+        Object.keys(st).forEach(function (k) {
+          o[k] = st[k];
+        });
+        o._sync = m;
+      }
+      localStorage.setItem(RECORD + id, JSON.stringify(o));
+    } catch (e) {
+      /* private mode or full storage: the app still works for this visit */
+    }
   }
 
   function save() {
     if (!user) return;
-    try {
-      localStorage.setItem(RECORD + user.id, JSON.stringify(state));
-    } catch (e) {
-      /* private mode or full storage: the app still works for this visit */
-    }
+    store(user.id, state, meta);
+    Sync.poke(); // and, a moment later, with the account
+    drawSync();
   }
 
   /* ---------- text helpers ---------- */
@@ -394,44 +450,142 @@
 
   /* ---------- the start screen: who is studying ---------- */
 
-  function viewGate() {
-    var list = users.list.slice().sort(function (a, b) {
-      return (b.used || 0) - (a.used || 0);
+  /* Everyone who can be picked: the names used in this browser and, inside
+   * Claude, the names saved with the account (which may never have been used
+   * on this device). Most recently used first. */
+  function gateRows() {
+    var rows = [];
+    var have = {};
+    users.list.forEach(function (u) {
+      var key = M.key(u.name);
+      var rec = loadRecord(RECORD + u.id);
+      var doc = Sync.doc(key);
+      if (doc && doc.gone) doc = null;
+      // the saved copy is ahead of this device's: show how far that one has got
+      var ahead = doc && doc.sum && (!rec || Sync.decide(key, rec) === "take");
+      have[key] = true;
+      rows.push({ key: key, name: u.name, used: u.used || 0, sum: ahead ? doc.sum : E.stats(rec ? rec.state : E.newState()) });
     });
-    var html =
-      '<section class="gate" aria-labelledby="gate-title">' +
-      '<h2 class="gate-title" id="gate-title" tabindex="-1">' + t(list.length ? "who.title" : "who.first") + "</h2>";
-    if (list.length) {
-      html +=
-        '<ul class="who-list">' +
-        list
-          .map(function (u) {
-            var st = E.stats(load(RECORD + u.id) || E.newState());
-            return (
-              '<li class="who-row">' +
-              '<button type="button" class="who-pick" data-act="who-pick" data-id="' + u.id + '">' +
-              '<span class="who-pick-name">' + esc(u.name) + "</span>" +
-              '<span class="who-pick-meta">' + t("topic.progress", { a: st.done, n: st.total }) + "</span></button>" +
-              '<button type="button" class="who-del" data-act="who-del" data-id="' + u.id + '" aria-label="' + esc(t("who.delete.aria", { name: u.name })) + '">' + t("who.delete") + "</button>" +
-              "</li>"
-            );
-          })
-          .join("") +
-        "</ul>";
-    }
-    html +=
+    Sync.names().forEach(function (doc) {
+      if (!have[doc.key] && doc.sum) rows.push({ key: doc.key, name: doc.name, used: doc.at, sum: doc.sum });
+    });
+    return rows.sort(function (a, b) {
+      return b.used - a.used;
+    });
+  }
+
+  function gateList(rows) {
+    if (!rows.length) return "";
+    return (
+      '<ul class="who-list">' +
+      rows
+        .map(function (r) {
+          return (
+            '<li class="who-row">' +
+            '<button type="button" class="who-pick" data-act="who-pick" data-key="' + esc(r.key) + '">' +
+            '<span class="who-pick-name">' + esc(r.name) + "</span>" +
+            '<span class="who-pick-meta">' + t("topic.progress", { a: r.sum.done, n: r.sum.total }) + "</span></button>" +
+            '<button type="button" class="who-del" data-act="who-del" data-key="' + esc(r.key) + '" aria-label="' + esc(t("who.delete.aria", { name: r.name })) + '">' + t("who.delete") + "</button>" +
+            "</li>"
+          );
+        })
+        .join("") +
+      "</ul>"
+    );
+  }
+
+  /* Where progress is kept, as the start screen and the About sheet put it. */
+  function kept() {
+    var m = Sync.mode();
+    return m === "on" ? ".sync" : m === "wait" ? ".wait" : "";
+  }
+
+  /* One line about the progress saved with the account while it is still on
+   * its way (nothing once it is here, or where there is none). */
+  function gateStatus() {
+    if (arriving) return t("sync.gate.loading");
+    var st = Sync.status();
+    return st === "wait" ? t("sync.gate.wait") : st === "late" ? t("sync.gate.late") : "";
+  }
+
+  var gateHtml = "";
+  function viewGate() {
+    var rows = gateRows();
+    var status = gateStatus();
+    gateHtml = gateList(rows);
+    return (
+      '<section class="gate' + (rows.length ? " has-names" : "") + '" id="gate" aria-labelledby="gate-title">' +
+      '<h2 class="gate-title" id="gate-title" tabindex="-1">' + t(rows.length ? "who.title" : "who.first") + "</h2>" +
+      '<div id="who-names">' + gateHtml + "</div>" +
+      '<p class="gate-sync" id="gate-sync" role="status"' + (status ? "" : " hidden") + ">" + status + "</p>" +
       '<form class="who-form" id="who-form" novalidate>' +
-      '<label class="who-label" for="who-input">' + t(list.length ? "who.new" : "who.name") + "</label>" +
+      '<label class="who-label" id="who-label" for="who-input">' + t(rows.length ? "who.new" : "who.name") + "</label>" +
       '<div class="who-line">' +
       '<input type="text" class="who-input" id="who-input" maxlength="' + NAME_MAX + '" autocomplete="off" autocapitalize="off" spellcheck="false" enterkeyhint="go" placeholder="' + t("who.placeholder") + '">' +
       '<button type="submit" class="btn btn-primary" id="who-go">' + t("who.go") + "</button></div>" +
       '<p class="who-error" id="who-error" role="alert" hidden>' + t("who.empty") + "</p>" +
       "</form>" +
       (hasLegacy() ? '<p class="gate-keep">' + t("who.legacy") + "</p>" : "") +
-      '<p class="gate-note">' + t("who.intro") + "</p>" +
+      '<p class="gate-note" id="gate-note">' + t("who.intro" + kept()) + "</p>" +
       "</section>" +
-      footer();
-    return html;
+      footer()
+    );
+  }
+
+  /* The saved names, or the state of saving, changed while the start screen
+   * is up: bring its list and notes up to date. The name box is left alone –
+   * someone may be typing in it. */
+  function drawGate() {
+    var box = document.getElementById("who-names");
+    if (user || !box) return;
+    var rows = gateRows();
+    var html = gateList(rows);
+    if (html !== gateHtml) {
+      var el = document.activeElement;
+      var held = el && box.contains(el) ? [el.getAttribute("data-act"), el.getAttribute("data-key")] : null;
+      box.innerHTML = html;
+      gateHtml = html;
+      if (held) {
+        var again = null;
+        each(box.querySelectorAll("[data-act]"), function (b) {
+          if (b.getAttribute("data-act") === held[0] && b.getAttribute("data-key") === held[1]) again = b;
+        });
+        (again || document.getElementById("gate-title")).focus({ preventScroll: true });
+      }
+      document.getElementById("gate").classList.toggle("has-names", rows.length > 0);
+      setText("gate-title", t(rows.length ? "who.title" : "who.first"));
+      setText("who-label", t(rows.length ? "who.new" : "who.name"));
+    }
+    var status = gateStatus();
+    setText("gate-sync", status);
+    document.getElementById("gate-sync").hidden = !status;
+    setText("gate-note", t("who.intro" + kept()));
+  }
+
+  function setText(id, text) {
+    var el = document.getElementById(id);
+    if (el && el.textContent !== text) el.textContent = text;
+  }
+
+  /* Begin as whoever `pick` returns. Inside Claude the progress saved with
+   * the account may still be on its way; give it a moment, so that a name
+   * opens with its saved progress rather than empty. */
+  var arriving = false;
+  function arrive(pick) {
+    if (arriving) return;
+    function go() {
+      if (user) return;
+      var u = pick();
+      if (u) begin(u);
+    }
+    if (Sync.settled()) return go();
+    arriving = true;
+    drawGate();
+    Sync.ready(2500).then(function () {
+      arriving = false;
+      drawGate();
+      go();
+    });
   }
 
   /* The plate under the title sign: who is studying, and a way to change that. */
@@ -446,6 +600,26 @@
     var sw = document.getElementById("who-switch");
     sw.textContent = t("who.switch");
     sw.setAttribute("aria-label", t("who.switch.aria"));
+    drawSync();
+  }
+
+  /* Under the name: whether this progress is saved with the account. Shown
+   * only inside Claude, where there is an account to save it with. */
+  function drawSync() {
+    var el = document.getElementById("who-sync");
+    if (!el) return;
+    var st = user ? Sync.status() : "off";
+    el.hidden = st === "off";
+    document.getElementById("who").classList.toggle("has-sync", st !== "off");
+    if (st === "off") return;
+    setText("who-sync", t("sync." + st));
+    el.title = t("sync." + st + ".tip");
+    el.className = "who-sync is-" + st;
+  }
+
+  function drawAbout() {
+    document.getElementById("about-body").innerHTML =
+      "<p>" + t("about.src") + "</p><p>" + t("about.signs") + "</p><p>" + t("about.law") + "</p><p>" + t("about.store" + kept()) + "</p>";
   }
 
   /* Begin as this name, on whichever page the address asks for. */
@@ -453,6 +627,130 @@
     enter(u);
     route();
     main.focus({ preventScroll: true });
+  }
+
+  /* ---------- progress arriving from another device ---------- */
+
+  /* Show progress that changed under the page, without moving the reader or
+   * taking a field away from whoever is using it. */
+  var stale = false; // the page still shows the progress from before
+  function refresh() {
+    var el = document.activeElement;
+    var inMain = !!el && main.contains(el);
+    if (ui.tab === "facts") {
+      // the list and the counts change; the search box and the filters stay as they are
+      var at = place();
+      var row = inMain && el.closest ? el.closest(".fact") : null;
+      var fid = row ? row.getAttribute("data-fid") : null;
+      drawToc();
+      refreshList();
+      goToPlace(at);
+      if (fid) {
+        var back = main.querySelector('.fact[data-fid="' + fid.replace(/[^\w-]/g, "") + '"] .fact-main');
+        if (back) back.focus({ preventScroll: true });
+      }
+      return;
+    }
+    if (inMain && /^(SELECT|INPUT|TEXTAREA)$/.test(el.tagName)) {
+      stale = true; // a chooser is open: wait until it is let go of
+      return;
+    }
+    stale = false;
+    render(true);
+    if (inMain) (document.getElementById("nextbtn") || document.getElementById("stem") || main).focus({ preventScroll: true });
+  }
+
+  var noted = { msg: "", at: 0 };
+  /* A passing note – but not the same one over and over while another device
+   * is in use. */
+  function note(msg) {
+    var now = Date.now();
+    if (msg === noted.msg && now - noted.at < 30000) return;
+    noted = { msg: msg, at: now };
+    toast(msg);
+  }
+
+  function setId(c) {
+    return c ? c.id || "?" : null;
+  }
+
+  Sync.start({
+    // the name being studied
+    local: function () {
+      return user ? { key: M.key(user.name), name: user.name, rep: { state: state, meta: meta } } : null;
+    },
+    // its record is now this one: the saved copy ("take"), or the two brought together ("join")
+    replace: function (rep, how) {
+      var was = state;
+      state = rep.state;
+      meta = rep.meta;
+      if (FIXED === "en" || FIXED === "zh") state.lang = FIXED;
+      store(user.id, state, meta);
+      if (!shown) return; // the name has only just been entered: its page is drawn next, from this
+      if (M.pack(was) === M.pack(state)) return; // nothing that shows has changed
+      // a question on screen belongs to a set; if that set is over or is another one now, leave it
+      if (ui.tab === "practice" && ui.mode === "quiz" && (!state.current || setId(state.current) !== setId(was.current))) ui.mode = "home";
+      refresh();
+      note(t(how === "join" ? "sync.joined" : "sync.taken"));
+    },
+    // the record for this key has been saved; meta says which saved copy it now matches
+    linked: function (key, m) {
+      if (user && M.key(user.name) === key) {
+        meta = m;
+        store(user.id, state, meta);
+        return;
+      }
+      var u = userByKey(key); // saved for a name that has been left since
+      var rec = u && loadRecord(RECORD + u.id);
+      if (rec) store(u.id, rec.state, m);
+    },
+    // the name being studied was deleted on another device
+    gone: function (key) {
+      if (!user || M.key(user.name) !== key) return;
+      var name = user.name;
+      removeUser(user);
+      user = null;
+      state = null;
+      meta = null;
+      shown = false;
+      try {
+        sessionStorage.removeItem(WHO);
+      } catch (e) {
+        /* nothing to forget */
+      }
+      ui.mode = "home";
+      ui.filter = "all";
+      ui.query = "";
+      each(document.querySelectorAll("dialog[open]"), function (d) {
+        d.close();
+      });
+      pending = null;
+      render();
+      toast(t("sync.gone", { name: name }));
+    },
+    // the saved names, or the state of saving, changed
+    changed: function () {
+      sweep();
+      if (user) drawSync();
+      else drawGate();
+      if (kept() !== aboutKept) {
+        aboutKept = kept();
+        drawAbout();
+      }
+    }
+  });
+  var aboutKept = kept();
+
+  /* Names on this device that were deleted on another device go here too.
+   * (Only names whose progress was saved with this account: a name that has
+   * only ever lived in this browser is never removed from afar.) */
+  function sweep() {
+    Sync.gone().forEach(function (key) {
+      var u = userByKey(key);
+      if (!u || (user && u.id === user.id)) return;
+      var rec = loadRecord(RECORD + u.id);
+      if (rec && Sync.decide(key, rec) === "gone") removeUser(u);
+    });
   }
 
   function footer() {
@@ -736,10 +1034,11 @@
     }
     document.body.classList.toggle("is-quiz", !!user && ui.tab === "practice" && ui.mode === "quiz");
     main.innerHTML = view;
+    shown = !!user;
+    stale = false;
 
     document.getElementById("about-title").textContent = t("about.title");
-    document.getElementById("about-body").innerHTML =
-      "<p>" + t("about.src") + "</p><p>" + t("about.signs") + "</p><p>" + t("about.law") + "</p><p>" + t("about.store") + "</p>";
+    drawAbout();
     document.getElementById("about-reset").textContent = t("about.reset");
     document.getElementById("about-reset").hidden = !user;
     document.getElementById("about-close").textContent = t("about.close");
@@ -757,6 +1056,59 @@
       var id = ui.jumpTo;
       ui.jumpTo = null;
       if (ui.tab === "facts") jumpTo(id);
+    }
+    keepForReload();
+  }
+
+  /* ---------- a new version of the page arriving while it is open ---------- */
+
+  /* Inside Claude, publishing a new version of the page reloads it for
+   * whoever has it open. Progress and who is studying are saved anyway; what
+   * would be lost is the place on the page and anything typed but not yet
+   * used. The page hands those over to itself across the reload. */
+  var hot = window.claude && window.claude.hot;
+  var touched = false; // the reader has done something since the page opened
+
+  function handOver() {
+    var box = document.getElementById("who-input");
+    return { tab: ui.tab, mode: ui.mode, filter: ui.filter, query: ui.query, at: user ? place() : null, name: !user && box ? String(box.value).slice(0, 80) : "" };
+  }
+
+  function keepForReload() {
+    try {
+      if (hot && typeof hot.snapshot === "function") hot.snapshot(handOver);
+    } catch (e) {
+      /* the page then simply opens at its start after such a reload */
+    }
+  }
+
+  function takeOver(d) {
+    if (!d || typeof d !== "object" || touched) return;
+    try {
+      if (!user) {
+        var box = document.getElementById("who-input");
+        if (box && !box.value && typeof d.name === "string" && d.name) box.value = Array.from(d.name).slice(0, NAME_MAX).join("");
+        return;
+      }
+      var again = false;
+      if (/^(all|core|weak)$/.test(d.filter) && d.filter !== ui.filter) {
+        ui.filter = d.filter;
+        again = true;
+      }
+      if (typeof d.query === "string" && d.query.slice(0, 100) !== ui.query) {
+        ui.query = d.query.slice(0, 100);
+        again = true;
+      }
+      if (ui.tab === "practice" && ui.mode === "home") {
+        if (d.mode === "quiz" && state.current) ui.mode = "quiz";
+        else if (d.mode === "result" && state.review) ui.mode = "result";
+        if (ui.mode !== "home") again = true;
+      }
+      if (again) render();
+      var at = d.at;
+      if (ui.tab === "facts" && at && typeof at === "object" && typeof at.fid === "string") holdPlace({ fid: at.fid, y: Number(at.y) || 0 });
+    } catch (e) {
+      /* nothing handed over, then */
     }
   }
 
@@ -1034,24 +1386,34 @@
       holdPlace(at);
     },
     "who-pick": function (el) {
-      var u = userById(el.getAttribute("data-id"));
-      if (u) begin(u);
+      var key = el.getAttribute("data-key");
+      arrive(function () {
+        var u = userByKey(key);
+        if (u) return u;
+        // a name saved with the account that has not been used on this device yet
+        var doc = Sync.doc(key);
+        return doc && !doc.gone ? addUser(doc.name) : null;
+      });
     },
     "who-del": function (el) {
-      var u = userById(el.getAttribute("data-id"));
-      if (!u) return;
-      ask(t("who.delete.confirm", { name: u.name }), t("who.delete"), function () {
-        users.list = users.list.filter(function (x) {
-          return x.id !== u.id;
-        });
-        saveUsers();
-        try {
-          localStorage.removeItem(RECORD + u.id);
-        } catch (e) {
-          /* nothing was saved */
-        }
-        render();
-        toast(t("who.deleted", { name: u.name }));
+      var key = el.getAttribute("data-key");
+      var u = userByKey(key);
+      var doc = Sync.doc(key);
+      var name = u ? u.name : doc ? doc.name : "";
+      if (!name) return;
+      ask(t("who.delete.confirm" + (Sync.mode() === "on" ? ".sync" : ""), { name: name }), t("who.delete"), function () {
+        // first the copy saved with the account (so that it goes from every device), then this one
+        Sync.remove(key, name, u ? loadRecord(RECORD + u.id) : null).then(
+          function () {
+            var here = userByKey(key);
+            if (here) removeUser(here);
+            if (!user) render();
+            toast(t("who.deleted", { name: name }));
+          },
+          function () {
+            toast(t("sync.delete.failed"));
+          }
+        );
       });
     },
     switch: function () {
@@ -1097,6 +1459,7 @@
     "practice-topic": function (el) {
       state.scope = el.getAttribute("data-topic");
       state.plan = null;
+      state.at = Date.now();
       save();
       go("practice");
     },
@@ -1111,14 +1474,19 @@
       else d.removeAttribute("open");
     },
     reset: function () {
-      ask(t("about.reset.confirm", { name: user.name }), t("about.reset"), function () {
+      ask(t("about.reset.confirm" + (Sync.mode() === "on" ? ".sync" : ""), { name: user.name }), t("about.reset"), function () {
+        if (!user) return;
         var keep = state.lang;
+        var was = { state: state, meta: meta };
         state = E.newState();
         state.lang = keep;
+        // inside Claude: the cleared record replaces the saved one, on every device
+        meta = Sync.cleared(M.key(user.name), was);
         ui.mode = "home";
         ui.filter = "all";
         actions["about-close"]();
         render();
+        Sync.now();
         toast(t("about.reset.done"));
       });
     },
@@ -1186,6 +1554,7 @@
     if (el.id === "scope") {
       state.scope = el.value;
       state.plan = null;
+      state.at = Date.now();
       render(true);
     } else if (el.id === "mask") {
       state.mask = el.checked;
@@ -1208,17 +1577,33 @@
       box.focus();
       return;
     }
-    begin(findUser(name) || addUser(name));
+    arrive(function () {
+      var u = findUser(name);
+      if (u) return u;
+      // a name saved with the account keeps the spelling it was saved under
+      var doc = Sync.doc(M.key(name));
+      return addUser(doc && !doc.gone ? doc.name : name);
+    });
+  });
+
+  // Progress that arrived while a chooser was open is shown once it is let go of.
+  document.addEventListener("focusout", function (ev) {
+    if (!stale || !user || !main.contains(ev.target)) return;
+    setTimeout(function () {
+      if (stale && user && !(document.activeElement && /^(SELECT|INPUT|TEXTAREA)$/.test(document.activeElement.tagName) && main.contains(document.activeElement))) refresh();
+    }, 0);
   });
 
   document.addEventListener("input", function (ev) {
     if (ev.target.id === "who-input") {
       document.getElementById("who-error").hidden = true;
       ev.target.removeAttribute("aria-invalid");
+      keepForReload();
       return;
     }
     if (ev.target.id !== "search") return;
     ui.query = ev.target.value;
+    keepForReload();
     clearTimeout(searchTimer);
     searchTimer = setTimeout(refreshList, 120);
   });
@@ -1306,6 +1691,23 @@
     } else {
       holdPlace(carried.at);
     }
+  }
+
+  // What the page handed over to itself before a new version reloaded it.
+  ["keydown", "pointerdown"].forEach(function (name) {
+    window.addEventListener(
+      name,
+      function (ev) {
+        if (ev.isTrusted) touched = true;
+      },
+      true
+    );
+  });
+  try {
+    if (hot && typeof hot.ready === "function") hot.ready(takeOver);
+    else if (hot && hot.data) takeOver(hot.data);
+  } catch (e) {
+    /* the page opens at its start */
   }
 
   if ("serviceWorker" in navigator && location.protocol === "https:") {
