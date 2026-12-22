@@ -5,7 +5,7 @@
 // Raise V together with the ?v= numbers in index.html whenever the stylesheet
 // or a script changes. A new number makes browsers fetch the new files as a
 // set, and replaces the saved copy below.
-const V = "2";
+const V = "3";
 const CACHE = "njdt-" + V;
 
 const VERSIONED = [
@@ -31,14 +31,24 @@ const VERSIONED = [
   "js/app.js"
 ];
 
-const FILES = [
-  "./",
+// the three addresses the app answers at: the plain one and one per language
+const PAGES = ["./", "EN/", "CN/"];
+
+const FILES = PAGES.concat([
   "index.html",
   "fonts/overpass-latin-wght-normal.woff2",
   "icons/icon.svg",
   "icons/icon-192.png",
   "manifest.webmanifest"
-].concat(VERSIONED.map((f) => f + "?v=" + V));
+]).concat(VERSIONED.map((f) => f + "?v=" + V));
+
+// For a page request that cannot be answered offline as asked (index.html
+// spelled out, an added ?query): the saved page of the same folder.
+function pageFor(url) {
+  const here = new URL(url).pathname.replace(/[^/]*$/, "");
+  const root = new URL("./", self.location).pathname;
+  return PAGES.find((p) => new URL(p, self.location).pathname === here) || (here === root ? "./" : null);
+}
 
 self.addEventListener("install", (event) => {
   event.waitUntil(
@@ -76,7 +86,11 @@ self.addEventListener("fetch", (event) => {
         caches
           .match(req)
           .then((hit) => hit || caches.match(req, { ignoreSearch: true }))
-          .then((hit) => hit || (req.mode === "navigate" ? caches.match("index.html") : undefined))
+          .then((hit) => {
+            if (hit || req.mode !== "navigate") return hit;
+            const page = pageFor(req.url);
+            return page ? caches.match(new URL(page, self.location).href) : undefined;
+          })
           .then((hit) => hit || Response.error())
       )
   );

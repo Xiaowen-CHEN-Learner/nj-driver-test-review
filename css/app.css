@@ -45,7 +45,33 @@
 html {
   -webkit-text-size-adjust: 100%;
   text-size-adjust: 100%;
-  scroll-padding-top: 64px;
+}
+
+/* --stick: the height of whatever stays at the top of the content while it
+ * scrolls (the topic row here; the search bar on a wide screen), plus a gap.
+ * --foot: the same for the bottom (the bar with the two pages).
+ * Topics and anything that can take focus keep clear of both when brought
+ * into view. This is set on those elements, not as scroll-padding on the
+ * page: padding on the page also applies to the bars themselves, and the
+ * browser then moves the page whenever one of their controls takes focus. */
+:root {
+  --stick: 64px;
+  --foot: 66px;
+}
+
+.topic,
+main button,
+main a,
+main input,
+main select,
+main [tabindex] {
+  scroll-margin-top: var(--stick);
+  scroll-margin-bottom: var(--foot);
+}
+
+.tools *,
+.chipbar * {
+  scroll-margin: 0;
 }
 
 body {
@@ -1601,8 +1627,9 @@ body.is-quiz .tabbar {
 /* ---------- a wide screen: side column and content ---------- */
 
 @media (min-width: 900px) {
-  html {
-    scroll-padding-top: 14px;
+  :root {
+    --stick: 14px;
+    --foot: 12px;
   }
 
   body {
@@ -2001,8 +2028,8 @@ body.is-quiz .tabbar {
 /* Room for search, filters and the answer switch on one line: they stay at
  * the top of the screen while the list scrolls. */
 @media (min-width: 1080px) {
-  html {
-    scroll-padding-top: 80px;
+  :root {
+    --stick: 80px;
   }
 
   .tools {

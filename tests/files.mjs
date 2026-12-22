@@ -5,6 +5,7 @@ import { existsSync, readFileSync, readdirSync } from "node:fs";
 import { join } from "node:path";
 import vm from "node:vm";
 import { root } from "./load.mjs";
+import { langPages } from "../tools/lang-pages.mjs";
 
 const problems = [];
 const bad = (msg) => problems.push(msg);
@@ -37,9 +38,16 @@ for (const a of assets) {
   const want = `${a.file}?v=${a.v}`;
   if (!sw.FILES.includes(want)) bad(`sw.js does not list ${want}, so it would be missing offline`);
 }
-for (const must of ["./", "index.html", "manifest.webmanifest", "fonts/overpass-latin-wght-normal.woff2"]) {
+for (const must of ["./", "EN/", "CN/", "index.html", "manifest.webmanifest", "fonts/overpass-latin-wght-normal.woff2"]) {
   if (!sw.FILES.includes(must)) bad(`sw.js does not list ${must}`);
 }
+
+// --- the two fixed-language pages are exactly what tools/lang-pages.mjs makes from index.html
+for (const [file, want] of Object.entries(langPages())) {
+  if (!existsSync(join(root, file))) bad(`${file} is missing: run node tools/lang-pages.mjs`);
+  else if (read(file) !== want) bad(`${file} is out of step with index.html: run node tools/lang-pages.mjs`);
+}
+if (!existsSync(join(root, "404.html"))) bad("404.html is missing: …/en and …/cn would not be sent on to …/EN/ and …/CN/");
 
 // --- interface text: same keys in both languages, and every key the interface asks for exists
 globalThis.NJ = globalThis.NJ || {};

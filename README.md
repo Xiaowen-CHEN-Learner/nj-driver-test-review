@@ -2,6 +2,18 @@
 
 **打开就能用 / Open it here:** https://xiaowen-chen-learner.github.io/nj-driver-test-review/
 
+| | 地址 Address |
+| --- | --- |
+| 中文 | https://xiaowen-chen-learner.github.io/nj-driver-test-review/CN/ |
+| English | https://xiaowen-chen-learner.github.io/nj-driver-test-review/EN/ |
+
+`/CN/` 和 `/EN/` 各固定一种语言，页面上的语言按钮在两者之间切换，并停在你正在看的那一条；练习进度
+是共用的。不带语言的地址用你上次选的语言。小写的 `/cn`、`/en` 也会转到这两个地址。
+
+`/CN/` and `/EN/` are each tied to one language. The language button moves between them and keeps
+you at the point you were reading; practice progress is shared. The address without a language
+opens in the one you used last. Lower-case `/cn` and `/en` are sent on to these two.
+
 一个帮你复习新泽西州驾照笔试（小汽车，50 题，答对 40 题及格）的网页应用，内容整理自
 2026 年《新泽西州驾驶员手册》中文版。中文和英文可以随时切换。
 
@@ -78,6 +90,9 @@ New Jersey law are the authority.
 | `js/engine.js` | 出题、判分、安排下一组 · builds questions, grades, plans the next set |
 | `js/signs.js` | 标志图（SVG）· road-sign drawings |
 | `js/app.js`, `js/i18n.js`, `css/app.css` | 界面 · the interface |
+| `EN/`, `CN/` | 两个固定语言的地址，由 `index.html` 生成 · the two fixed-language addresses, made from `index.html` |
+| `404.html` | 把 `/en`、`/cn` 之类的拼法转到上面两个地址 · sends `/en`, `/cn` and the like on to those two |
+| `tools/lang-pages.mjs` | 生成 `EN/` 和 `CN/` · makes `EN/` and `CN/` |
 | `sw.js`, `manifest.webmanifest` | 离线与主屏幕 · offline use and home-screen install |
 | `tests/` | 检查脚本 · checks |
 
@@ -90,9 +105,16 @@ in `[[…]]` and highlight-only values in `{{…}}`.
 node tests/validate.mjs     # 要点库结构检查 · structure of the fact bank
 node tests/simulate.mjs     # 模拟学习者跑出题引擎 · simulated learners through the engine
 node tests/files.mjs        # 页面、离线清单与文件是否一致 · page, offline list and files agree
-python3 tests/browser_check.py   # 手机尺寸，触屏 · phone size, touch (needs Playwright + Chrome)
-python3 tests/laptop_check.py    # 电脑：鼠标和键盘 · laptop: mouse and keyboard
+
+python3 tests/pages_server.py 8765 &   # 像 GitHub Pages 那样提供本项目 · serves the project the way GitHub Pages does
+URL=http://localhost:8765/nj-driver-test-review/
+python3 tests/browser_check.py $URL    # 手机尺寸，触屏 · phone size, touch (needs Playwright + Chrome)
+python3 tests/laptop_check.py $URL     # 电脑：鼠标和键盘 · laptop: mouse and keyboard
+python3 tests/lang_check.py $URL       # /EN/ 和 /CN/ 两个地址 · the /EN/ and /CN/ addresses
 ```
+
+改了 `index.html` 之后运行 `node tools/lang-pages.mjs`，重新生成 `EN/` 和 `CN/` 两个页面。  
+After changing `index.html`, run `node tools/lang-pages.mjs` to remake the `EN/` and `CN/` pages.
 
 改了样式或脚本后，把 `index.html` 里的 `?v=` 数字和 `sw.js` 里的 `V` 一起加一，浏览器才会成套
 换成新文件。  

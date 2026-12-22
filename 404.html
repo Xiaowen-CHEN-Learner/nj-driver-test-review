@@ -1,0 +1,89 @@
+<!DOCTYPE html>
+<html lang="zh-Hans">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex">
+<title>找不到这个页面 / Page not found</title>
+<script>
+/* GitHub Pages shows this file for any address that does not exist, and
+ * addresses there are case-sensitive: …/en and …/cn are not …/EN and …/CN.
+ * Send those, and a few other likely spellings, to the page that was meant. */
+(function () {
+  var parts = location.pathname.split("/").filter(Boolean);
+  var typed = (parts.pop() || "").replace(/\.html?$/i, "");
+  var key = typed.toLowerCase();
+  try {
+    key = decodeURIComponent(key);
+  } catch (e) {
+    /* keep it as typed */
+  }
+  var to = { en: "EN", eng: "EN", english: "EN", cn: "CN", zh: "CN", "zh-cn": "CN", "zh-hans": "CN", chinese: "CN", "中文": "CN" }[key];
+  // typed === to would mean the real page is missing: stay here rather than go round in a circle
+  if (to && typed !== to) location.replace("/" + parts.concat(to).join("/") + "/" + location.search + location.hash);
+})();
+</script>
+<style>
+  body {
+    margin: 0;
+    padding: 12vh 16px 40px;
+    background: #e4e5e0;
+    color: #000;
+    font: 17px/1.6 "PingFang SC", "Hiragino Sans GB", "Noto Sans CJK SC", "Microsoft YaHei", system-ui, sans-serif;
+    text-align: center;
+  }
+  .sign {
+    display: inline-block;
+    padding: 22px 26px 20px;
+    background: #fff;
+    border: 1px solid #a7a9a2;
+    border-radius: 9px;
+    box-shadow: inset 0 0 0 3px #fff, inset 0 0 0 5px #000;
+    font-weight: 800;
+    font-size: 22px;
+    line-height: 1.4;
+  }
+  .sign span {
+    display: block;
+  }
+  p {
+    margin: 22px 0 0;
+  }
+  a {
+    display: inline-block;
+    margin: 6px 5px 0;
+    padding: 11px 18px;
+    background: #00704a;
+    color: #fff;
+    border-radius: 8px;
+    box-shadow: inset 0 0 0 1.5px #00704a, inset 0 0 0 3px #fff;
+    font-weight: 700;
+    text-decoration: none;
+  }
+  a:hover {
+    background: #005c3c;
+  }
+  a:focus-visible {
+    outline: 3px solid #0b3d91;
+    outline-offset: 2px;
+  }
+</style>
+</head>
+<body>
+<div class="sign"><span>找不到这个页面</span><span lang="en">Page not found</span></div>
+<p>
+  <a id="go-cn" href="/">中文版</a>
+  <a id="go-en" href="/" lang="en">English</a>
+</p>
+<script>
+/* Where the review tool lives: on a github.io project site, under the first
+ * part of the address; on a domain of its own, at the top. */
+(function () {
+  var parts = location.pathname.split("/").filter(Boolean);
+  var base = /\.github\.io$/i.test(location.hostname) && parts.length ? "/" + parts[0] + "/" : "/";
+  document.getElementById("go-cn").href = base + "CN/";
+  document.getElementById("go-en").href = base + "EN/";
+})();
+</script>
+</body>
+</html>

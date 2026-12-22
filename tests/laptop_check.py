@@ -55,7 +55,7 @@ def box(page, sel):
 
 def landing(page):
     """Where a jump should put the top of a topic: just below whatever stays at the top."""
-    return page.evaluate("parseFloat(getComputedStyle(document.documentElement).scrollPaddingTop) || 0")
+    return page.evaluate("parseFloat(getComputedStyle(document.documentElement).getPropertyValue('--stick')) || 0")
 
 
 def topic_top(page, tid):
@@ -80,6 +80,17 @@ def mouse_click(page, sel):
     assert hit["inside"], f"{sel} is off screen"
     assert hit["ok"], f"{sel} is covered by something else"
     page.mouse.click(hit["x"], hit["y"])
+
+
+def focus_keeps_page(page, sel, what):
+    """A control that is already on screen must not move the page when it takes
+    focus (as it does when reached with Tab)."""
+    y0 = page.evaluate("Math.round(scrollY)")
+    page.evaluate("s => document.querySelector(s).focus()", sel)
+    page.wait_for_timeout(50)
+    y1 = page.evaluate("Math.round(scrollY)")
+    assert page.evaluate("s => document.activeElement === document.querySelector(s)", sel), f"{what} did not take focus"
+    assert y1 == y0, f"{what}: taking focus moved the page by {y1 - y0}px"
 
 
 def settle(page, expr):
@@ -136,10 +147,22 @@ with sync_playwright() as p:
             break
     assert page.evaluate("document.querySelector('.toc-item[aria-current]')?.dataset.topic") == "ctrl", "wide: the marker follows scrolling"
 
-    # keyboard: / goes to search
+    # the controls that stay on screen can be reached with the keyboard without the page moving under you
+    for sel, what in (("#langbtn", "language button"), ("#search", "search box"), (".seg", "filter button"), ("#mask", "answer switch"),
+                      ('.toc-item[data-topic="lic"]', "topic list entry"), ("#tab-practice", "page link")):
+        focus_keeps_page(page, sel, "wide: " + what)
+    # and a row that is tucked under the search bar comes out from under it when focused
+    page.evaluate("document.querySelector('#t-ctrl button.fact-main').scrollIntoView(); scrollBy(0, 30)")
+    page.evaluate("document.querySelector('#t-ctrl button.fact-main').focus()")
+    page.wait_for_timeout(50)
+    assert box(page, "#t-ctrl button.fact-main")["y"] >= box(page, ".tools")["b"] - 1, "a focused row is not hidden under the search bar"
+
+    # keyboard: / goes to search, and the page stays where it is
     page.evaluate("document.activeElement.blur()")
+    y_before = page.evaluate("Math.round(scrollY)")
     page.keyboard.press("/")
     assert page.evaluate("document.activeElement.id") == "search", "/ focuses search"
+    assert page.evaluate("Math.round(scrollY)") == y_before, "/ does not move the page when search is already on screen"
     page.keyboard.type("hydrant")
     page.wait_for_timeout(250)
     n = page.evaluate("document.querySelectorAll('#factlist .fact').length")
@@ -354,6 +377,9 @@ with sync_playwright() as p:
         if cur == "sign":
             break
     assert seen == set(TOPICS), f"pane: scrolling passed through {len(seen)} of 13 topics"
+
+    # a topic button taking focus does not move the page
+    focus_keeps_page(page, ".chip[aria-current]", "pane: topic button")
 
     # keyboard: a focused topic button and Enter
     page.locator('.chip[data-topic="row"]').focus()

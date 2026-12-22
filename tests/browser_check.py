@@ -42,7 +42,7 @@ with sync_playwright() as p:
     # a topic button takes you to its topic, just under the row, and is marked
     page.locator('.chip[data-topic="belt"]').tap()
     top = page.evaluate("document.getElementById('t-belt').getBoundingClientRect().top")
-    pad = page.evaluate("parseFloat(getComputedStyle(document.documentElement).scrollPaddingTop)")
+    pad = page.evaluate("parseFloat(getComputedStyle(document.documentElement).getPropertyValue('--stick'))")
     assert abs(top - pad) <= 2, (top, pad)
     assert page.evaluate("document.querySelector('.chip[aria-current]').dataset.topic") == "belt"
     shot(page, "01b-topic-button")

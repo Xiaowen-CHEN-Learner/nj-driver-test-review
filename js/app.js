@@ -8,8 +8,32 @@
   var rng = Math.random;
   var LETTERS = "ABCD";
 
+  // Two addresses are tied to one language each (…/EN/ and …/CN/). Their
+  // <html> says which, where the shared files are, and where the same page in
+  // the other language is. Anywhere else these are empty and the language is
+  // simply the one last chosen.
+  var doc = document.documentElement;
+  var FIXED = doc.getAttribute("data-lang");
+  var ROOT = doc.getAttribute("data-root") || "";
+  var ALT = doc.getAttribute("data-alt");
+  var CARRY = "njdt.carry";
+
   var state = load();
+  if (FIXED === "en" || FIXED === "zh") state.lang = FIXED;
   var ui = { tab: "facts", mode: "home", filter: "all", query: "" };
+
+  // Arriving from the same page in the other language: pick up what it handed over.
+  var carried = null;
+  try {
+    carried = JSON.parse(sessionStorage.getItem(CARRY) || "null");
+    sessionStorage.removeItem(CARRY);
+  } catch (e) {
+    carried = null;
+  }
+  if (carried) {
+    if (/^(all|core|weak)$/.test(carried.filter)) ui.filter = carried.filter;
+    if (typeof carried.query === "string") ui.query = carried.query.slice(0, 100);
+  }
   var main = document.getElementById("main");
   var searchTimer = null;
   var toastTimer = null;
@@ -585,6 +609,13 @@
       "</ol>";
   }
 
+  /* The height of whatever stays at the top of the content while it scrolls
+   * (the topic row on a narrow window, the search bar on a wide one) plus a
+   * small gap. The stylesheet keeps it in --stick. */
+  function stick() {
+    return parseFloat(getComputedStyle(document.documentElement).getPropertyValue("--stick")) || 0;
+  }
+
   /* The arrows at the ends of the topic row: each shows only while there is
    * more of the row in its direction. */
   function syncArrows() {
@@ -602,7 +633,7 @@
     spyFrame = 0;
     var id = null;
     if (ui.tab === "facts") {
-      var line = (parseFloat(getComputedStyle(document.documentElement).scrollPaddingTop) || 0) + 28;
+      var line = stick() + 28;
       var secs = main.querySelectorAll(".topic");
       for (var i = 0; i < secs.length; i++) {
         if (secs[i].getBoundingClientRect().top > line) break;
@@ -635,6 +666,46 @@
 
   function spySoon() {
     if (!spyFrame) spyFrame = requestAnimationFrame(spy);
+  }
+
+  /* Your place on Must know: the row at the top of the reading area and how
+   * far down the screen it sits. Sentences differ in length between the two
+   * languages, so after a change of language the same row is put back at the
+   * same height rather than the page at the same scroll distance. */
+  function place() {
+    if (ui.tab !== "facts" || window.scrollY < 40) return null;
+    var line = stick();
+    var rows = main.querySelectorAll("#factlist .fact");
+    for (var i = 0; i < rows.length; i++) {
+      var r = rows[i].getBoundingClientRect();
+      if (r.bottom > line) return { fid: rows[i].getAttribute("data-fid"), y: Math.round(r.top) };
+    }
+    return null;
+  }
+
+  function goToPlace(at) {
+    if (!at || ui.tab !== "facts") return;
+    var row = main.querySelector('#factlist .fact[data-fid="' + String(at.fid).replace(/[^\w-]/g, "") + '"]');
+    if (!row) return;
+    window.scrollBy(0, row.getBoundingClientRect().top - (Number(at.y) || 0));
+    spy();
+  }
+
+  /* Put a place back now, and once more when the page has finished arriving:
+   * the typeface loads a moment after the text and changes where lines break.
+   * Not if the reader has already started moving, though. */
+  function holdPlace(at) {
+    if (!at) return;
+    goToPlace(at);
+    var moved = false;
+    ["wheel", "touchstart", "keydown", "mousedown"].forEach(function (name) {
+      window.addEventListener(name, function () { moved = true; }, { once: true, passive: true, capture: true });
+    });
+    function again() {
+      if (!moved) goToPlace(at);
+    }
+    if (document.fonts && document.fonts.ready) document.fonts.ready.then(again);
+    if (document.readyState !== "complete") window.addEventListener("load", again, { once: true });
   }
 
   /* Go to a topic on Must know. Straight there, no gliding: the page is long.
@@ -748,8 +819,21 @@
 
   var actions = {
     lang: function () {
+      var at = place();
+      if (ALT) {
+        // This address is tied to its language; the other language has its own
+        // address. Go there, handing over where we are.
+        try {
+          sessionStorage.setItem(CARRY, JSON.stringify({ mode: ui.mode, filter: ui.filter, query: ui.query, at: at }));
+        } catch (e) {
+          /* the other page then simply opens at its top */
+        }
+        location.href = ALT + location.hash;
+        return;
+      }
       state.lang = other();
       render(true);
+      holdPlace(at);
     },
     fact: function (el) {
       var li = el.closest(".fact");
@@ -950,10 +1034,22 @@
   if (state.current && location.hash === "#practice") ui.tab = "practice";
   route();
 
+  if (carried) {
+    if (ui.tab === "practice" && carried.mode === "quiz" && state.current) {
+      ui.mode = "quiz";
+      render();
+    } else if (ui.tab === "practice" && carried.mode === "result" && state.review) {
+      ui.mode = "result";
+      render();
+    } else {
+      holdPlace(carried.at);
+    }
+  }
+
   if ("serviceWorker" in navigator && location.protocol === "https:") {
     window.addEventListener("load", function () {
       try {
-        navigator.serviceWorker.register("sw.js").catch(function () {});
+        navigator.serviceWorker.register(ROOT + "sw.js").catch(function () {});
       } catch (e) {
         /* embedded views may not allow service workers; the app works without one */
       }
